@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { Warning, Trash, Question, Check } from '@phosphor-icons/react';
+import { Warning, Trash, Question, Check, SignOut } from '@phosphor-icons/react';
 
 export default function ConfirmModal({
   isOpen,
@@ -9,138 +9,145 @@ export default function ConfirmModal({
   cancelText = 'Cancel',
   onConfirm,
   onCancel,
-  type = 'warning', // 'danger' | 'warning' | 'info' | 'success'
+  type = 'warning', // 'danger' | 'warning' | 'info' | 'success' | 'logout'
 }) {
   if (!isOpen) return null;
 
+  const isLogout = type === 'logout' || title?.toLowerCase().includes('log out');
+
   const getTypeStyles = () => {
+    if (isLogout) {
+      return {
+        eyebrow: 'SESSION',
+        eyebrowColor: 'text-[#1a8a7a]',
+        iconBox: 'bg-[#eef8f7] border-[#cde2df] text-[#1a8a7a]',
+        Icon: SignOut,
+        isDanger: false,
+      };
+    }
+
     switch (type) {
       case 'danger':
         return {
-          iconBg: 'bg-rose-500/10 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400 border-rose-500/20',
-          btnBg: 'bg-rose-600 hover:bg-rose-700 text-white dark:bg-rose-550 dark:hover:bg-rose-600 shadow-rose-600/10',
+          eyebrow: 'CONFIRM ACTION',
+          eyebrowColor: 'text-[#bd534d]',
+          iconBox: 'bg-[#fff7f6] border-[#f1d0cd] text-[#bd534d]',
           Icon: Trash,
+          isDanger: true,
         };
       case 'success':
         return {
-          iconBg: 'bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400 border-emerald-500/20',
-          btnBg: 'bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-550 dark:hover:bg-emerald-600 shadow-emerald-600/10',
+          eyebrow: 'CONFIRMATION',
+          eyebrowColor: 'text-[#1a8a7a]',
+          iconBox: 'bg-[#eef8f7] border-[#cde2df] text-[#1a8a7a]',
           Icon: Check,
+          isDanger: false,
         };
       case 'info':
         return {
-          iconBg: 'bg-teal-500/10 text-teal-600 dark:bg-teal-500/20 dark:text-teal-400 border-teal-500/20',
-          btnBg: 'bg-teal-600 hover:bg-teal-700 text-white dark:bg-teal-550 dark:hover:bg-teal-600 shadow-teal-600/10',
+          eyebrow: 'CONFIRMATION',
+          eyebrowColor: 'text-[#1a8a7a]',
+          iconBox: 'bg-[#eef8f7] border-[#cde2df] text-[#1a8a7a]',
           Icon: Question,
+          isDanger: false,
         };
       case 'warning':
       default:
         return {
-          iconBg: 'bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 border-amber-500/20',
-          btnBg: 'bg-amber-600 hover:bg-amber-700 text-white dark:bg-amber-550 dark:hover:bg-amber-600 shadow-amber-600/10',
+          eyebrow: 'CONFIRMATION',
+          eyebrowColor: 'text-[#a0741e]',
+          iconBox: 'bg-[#fff9ea] border-[#fde199] text-[#a0741e]',
           Icon: Warning,
+          isDanger: false,
         };
     }
   };
 
-  if (type === 'logout' || title?.toLowerCase().includes('log out')) {
-    return (
-      <AnimatePresence>
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onCancel}
-            className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs"
-          />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.15 }}
-            className="relative w-full max-w-[460px] bg-white border border-slate-200/60 rounded-3xl p-8 sm:p-10 shadow-2xl flex flex-col items-center text-center z-10"
-          >
-            <h3 className="text-xl font-normal text-slate-800 font-sans mb-8">
-              {title || 'Are you sure you want to log out?'}
-            </h3>
-            <div className="flex items-center justify-center gap-5 w-full">
-              <button
-                type="button"
-                onClick={onCancel}
-                className="w-36 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-sm font-semibold rounded-xl transition-all cursor-pointer"
-              >
-                {cancelText || 'No'}
-              </button>
-              <button
-                type="button"
-                onClick={onConfirm}
-                className="w-36 py-2.5 bg-[#0E3F39] hover:bg-[#14534B] text-white text-sm font-semibold rounded-xl transition-all cursor-pointer shadow-sm"
-              >
-                {confirmText || 'Yes'}
-              </button>
-            </div>
-          </motion.div>
-        </div>
-      </AnimatePresence>
-    );
-  }
-
-  const { iconBg, btnBg, Icon } = getTypeStyles();
+  const { eyebrow, eyebrowColor, iconBox, Icon, isDanger } = getTypeStyles();
+  const displayMessage =
+    message || (isLogout ? 'You will be signed out of your current Pivodent session.' : '');
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        {/* Backdrop overlay */}
+      <div
+        className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+        style={{ fontFamily: "'DM Sans', sans-serif" }}
+      >
+        {/* Backdrop overlay matching Pivodent Dashboard Modals */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onCancel}
-          className="absolute inset-0 bg-slate-900/40 dark:bg-slate-950/60 backdrop-blur-sm"
+          className="absolute inset-0 backdrop-blur-[3.5px] bg-[rgba(54,73,70,0.5)]"
         />
 
         {/* Modal panel */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 16 }}
+          initial={{ opacity: 0, scale: 0.96, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 8 }}
-          transition={{ type: 'spring', duration: 0.35, bounce: 0.15 }}
-          className="relative w-full max-w-sm bg-white dark:bg-[#131f1e] border border-outline-variant/60 dark:border-[#1b2b29] rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center overflow-hidden z-10"
+          exit={{ opacity: 0, scale: 0.96, y: 8 }}
+          transition={{ duration: 0.18 }}
+          className="relative w-full max-w-[440px] bg-white border border-[#dfeae8] rounded-[14px] p-[28px] shadow-[0px_22px_60px_0px_rgba(23,61,57,0.25)] flex flex-col z-10"
         >
-          {/* Top visual accent pattern */}
-          <div className="absolute top-0 inset-x-0 h-1 bg-linear-to-r from-transparent via-primary/30 to-transparent" />
+          {/* Close Button */}
+          <button
+            type="button"
+            onClick={onCancel}
+            className="absolute right-[18px] top-[14px] text-[#839896] hover:text-[#102f2e] text-[28px] leading-[28px] cursor-pointer"
+            aria-label="Close"
+          >
+            ×
+          </button>
 
-          {/* Icon Badge */}
-          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center border-2 mb-4 shrink-0 shadow-3xs ${iconBg}`}>
-            <Icon size={26} weight="duotone" />
+          {/* Header */}
+          <div className="flex items-center gap-[14px] pr-6">
+            <div className={`size-[42px] rounded-[10px] border flex items-center justify-center shrink-0 ${iconBox}`}>
+              <Icon size={20} weight="bold" />
+            </div>
+            <div className="flex flex-col">
+              <span className={`text-[9px] font-bold tracking-[1.17px] uppercase leading-[13.5px] ${eyebrowColor}`}>
+                {eyebrow}
+              </span>
+              <h3 className="text-[#102f2e] text-[18px] font-semibold leading-[26px] pt-[2px]">
+                {title || (isLogout ? 'Sign out of Pivodent?' : 'Are you sure?')}
+              </h3>
+            </div>
           </div>
 
-          {/* Heading */}
-          <h3 className="text-base font-extrabold text-slate-850 dark:text-slate-100 font-sans tracking-tight">
-            {title}
-          </h3>
+          {/* Message Body */}
+          {displayMessage && (
+            <div className="mt-[16px] bg-[#f2f8f7] border border-[#dfeae8] rounded-[10px] p-[12px] text-[#315451] text-[12px] leading-[18px]">
+              {displayMessage}
+            </div>
+          )}
 
-          {/* Message description */}
-          <p className="text-xs text-on-surface-variant/75 dark:text-slate-400 mt-2 font-semibold font-sans leading-relaxed max-w-70">
-            {message}
-          </p>
-
-          {/* Actions */}
-          <div className="flex gap-2.5 w-full mt-6">
+          {/* Footer Actions */}
+          <div className="border-t border-[#e9f0ef] pt-[17px] mt-[20px] flex items-center justify-end gap-[8px]">
             <button
               type="button"
               onClick={onCancel}
-              className="flex-1 py-2.5 border border-outline-variant/80 hover:bg-slate-50 dark:hover:bg-[#182625] text-xs font-extrabold text-on-surface-variant dark:text-slate-350 rounded-xl transition-all duration-200 cursor-pointer shadow-3xs font-sans"
+              className="bg-white border border-[#d6e6e4] rounded-[10px] h-[40px] px-[15px] text-[#3f6562] text-[14px] font-bold leading-[20px] hover:bg-[#f7faf9] transition-colors cursor-pointer"
             >
-              {cancelText}
+              {cancelText || (isLogout ? 'No' : 'Cancel')}
             </button>
             <button
               type="button"
               onClick={onConfirm}
-              className={`flex-1 py-2.5 text-xs font-black rounded-xl transition-all duration-205 cursor-pointer shadow-3xs font-sans ${btnBg}`}
+              className={`rounded-[10px] h-[40px] px-[16px] text-white text-[14px] font-bold leading-[20px] transition-all cursor-pointer ${
+                isDanger
+                  ? 'bg-[#bd534d] hover:bg-[#a6443e] border border-[#a6443e] shadow-[0px_6px_8px_0px_rgba(189,83,77,0.18)]'
+                  : 'border border-[#218f8a] shadow-[0px_6px_8px_0px_rgba(36,140,135,0.18)] hover:opacity-95'
+              }`}
+              style={
+                !isDanger
+                  ? {
+                      backgroundImage: 'linear-gradient(165.56deg, rgb(22, 133, 128) 0%, rgb(85, 198, 194) 100%)',
+                    }
+                  : undefined
+              }
             >
-              {confirmText}
+              {confirmText || (isLogout ? 'Yes' : 'Confirm')}
             </button>
           </div>
         </motion.div>

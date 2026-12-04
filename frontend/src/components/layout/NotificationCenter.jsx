@@ -135,6 +135,15 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
   const [loadingId, setLoadingId] = useState(null);
   const [filterMode, setFilterMode] = useState('all'); // 'all', 'history'
   const dropdownRef = useRef(null);
+  const refreshTimersRef = useRef([]);
+
+  useEffect(() => {
+    const timers = refreshTimersRef.current;
+    return () => {
+      timers.forEach((id) => clearTimeout(id));
+      timers.length = 0;
+    };
+  }, []);
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -160,11 +169,16 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
 
   // Handle clicking a notification
   const handleItemClick = (n) => {
-    markAsRead(n.id);
+    // Do not auto-close or auto-dismiss pending appointment notifications on accidental click
+    if (n.type === 'appointment_pending') {
+      if (n.actionTab) {
+        setActiveTab(n.actionTab);
+      }
+      return;
+    }
     if (n.actionTab) {
       setActiveTab(n.actionTab);
     }
-    onClose();
   };
 
   // Inline approval actions for pending appointments
@@ -183,9 +197,12 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         read: true,
         type: 'appointment_approved',
         title: 'Appointment Confirmed',
-        description: n.description.replace('requested', 'confirmed for') + ' (Approved)',
+        description: String(n?.description ?? '').replace('requested', 'confirmed for') + ' (Approved)',
       });
-      if (refreshNotifications) setTimeout(refreshNotifications, 800);
+      if (refreshNotifications) {
+        const timerId = setTimeout(refreshNotifications, 800);
+        refreshTimersRef.current.push(timerId);
+      }
     } catch (err) {
       showToast('Error approving appointment: ' + err.message, 'error');
     } finally {
@@ -208,9 +225,12 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         read: true,
         type: 'appointment_cancelled',
         title: 'Appointment Declined',
-        description: n.description.replace('requested', 'declined for') + ' (Cancelled)',
+        description: String(n?.description ?? '').replace('requested', 'declined for') + ' (Cancelled)',
       });
-      if (refreshNotifications) setTimeout(refreshNotifications, 800);
+      if (refreshNotifications) {
+        const timerId = setTimeout(refreshNotifications, 800);
+        refreshTimersRef.current.push(timerId);
+      }
     } catch (err) {
       showToast('Error updating appointment: ' + err.message, 'error');
     } finally {
@@ -234,7 +254,7 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         paddingBottom: 15,
       }}
     >
-      {/* ─── Header ───────────────────────────────────────────────────────────── */}
+      {/* â”€â”€â”€ Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       <div
         className="flex items-center justify-between"
         style={{
@@ -316,7 +336,7 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         </div>
       </div>
 
-      {/* ─── Notification List ─────────────────────────────────────────────────── */}
+      {/* â”€â”€â”€ Notification List â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       <div className="flex flex-col flex-1 max-h-[460px] overflow-y-auto">
         {displayedNotifications.length === 0 ? (
           <div className="py-12 px-6 text-center text-[#99A1AF] flex flex-col items-center justify-center">
@@ -380,6 +400,17 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
                     >
                       {notif.title}
                     </span>
+                    {isUnread && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          markAsRead(notif.id);
+                        }}
+                        title="Mark as read"
+                        className="w-2.5 h-2.5 rounded-full bg-[#1A8A7A] hover:scale-125 transition-transform shrink-0 mt-1 cursor-pointer"
+                      />
+                    )}
                   </div>
 
                   {/* Description */}
@@ -440,7 +471,7 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         )}
       </div>
 
-      {/* ─── Footer ───────────────────────────────────────────────────────────── */}
+      {/* â”€â”€â”€ Footer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       <div
         className="w-full flex items-center justify-center shrink-0"
         style={{

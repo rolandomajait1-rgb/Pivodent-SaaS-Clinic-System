@@ -2,167 +2,116 @@ import assets from '../../assets';
 import { getRoleConfig } from '../../utils/permissions';
 
 const NAV_ITEMS = [
-  { id: 'overview',  label: 'Dashboard',           icon: assets.iconDashboardActive },
-  { id: 'schedule',  label: 'Appointments',        icon: assets.iconAppointments },
-  { id: 'patients',  label: 'Patients',            icon: assets.iconPatients },
-  { id: 'reports',   label: 'Reports & Analytics', icon: assets.iconReports },
-  { id: 'staff',     label: 'Staff & Users',       icon: assets.iconStaffUsers },
-  { id: 'settings',  label: 'Clinic Settings',     icon: assets.iconClinicSettings },
+  { id: 'overview',  label: 'Dashboard',           icon: assets.figmaNavDashboard },
+  { id: 'inbox',     label: 'Messenger Inbox',     icon: assets.figmaSettingsChannels },
+  { id: 'schedule',  label: 'Appointments',        icon: assets.figmaNavAppointments },
+  { id: 'patients',  label: 'Patients',            icon: assets.figmaNavPatients },
+  { id: 'reports',   label: 'Reports & Analytics', icon: assets.figmaNavReports },
+  { id: 'staff',     label: 'Access Control',      icon: assets.figmaNavAccess },
+  { id: 'settings',  label: 'Clinic Settings',     icon: assets.figmaNavSettings },
 ];
 
-const getIconStyle = (itemId, isActive) => {
-  if (isActive) {
-    if (itemId === 'overview') {
-      return {};
-    }
-    return {
-      filter: 'brightness(0) saturate(100%) invert(18%) sepia(35%) saturate(1212%) hue-rotate(124deg) brightness(94%) contrast(92%)',
-    };
-  } else {
-    if (itemId === 'overview') {
-      return {
-        filter: 'brightness(0) saturate(100%) invert(48%) sepia(10%) saturate(632%) hue-rotate(178deg) brightness(93%) contrast(88%)',
-      };
-    }
-    return {};
-  }
+const ACTIVE_NAV_STYLE = {
+  background:
+    'linear-gradient(#FFFFFF, #FFFFFF) padding-box, linear-gradient(90deg, #FFFFFF 0%, #0F3E38 100%) border-box',
+  border: '1.5px solid transparent',
+  borderRadius: 8,
+  boxShadow: '0px 4px 14px rgba(15, 62, 56, 0.08), 0px 1px 3px rgba(0, 0, 0, 0.04)',
 };
 
-export default function Sidebar({ activeTab, setActiveTab, onLogout, user }) {
+const INACTIVE_NAV_STYLE = {
+  border: '1.5px solid transparent',
+  borderRadius: 8,
+};
+
+export default function Sidebar({ activeTab, setActiveTab, onLogout, clinic, user }) {
   const roleConfig = getRoleConfig(user);
   const visibleNavItems = NAV_ITEMS.filter((item) => roleConfig.allowedTabs.includes(item.id));
+  const getNavLabel = (item) =>
+    roleConfig.roleKey === 'dentist' && item.id === 'patients' ? 'My Patients' : item.label;
 
   return (
     <aside
-      className="hidden md:flex flex-col h-full bg-white shrink-0 border-r border-slate-100 select-none"
+      className="hidden md:flex flex-col items-center h-screen bg-white shrink-0 w-[260px] py-[20px] gap-[25px] relative select-none border-r border-[#e4eeed]"
       style={{
-        width: 255,
-        height: '100vh',
-        paddingTop: 28,
-        paddingBottom: 28,
-        paddingLeft: 16,
-        paddingRight: 16,
+        fontFamily: "'DM Sans', sans-serif",
+        boxShadow: 'inset 0px 1px 5px 0px rgba(0, 0, 0, 0.08)',
       }}
     >
-      {/* Brand Header */}
-      <div className="flex items-center gap-3.5 px-1 mb-8">
-        <div className="w-13 h-13 rounded-[18px] bg-white flex items-center justify-center shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.07),0_2px_6px_rgba(0,0,0,0.04)] border border-slate-100/90">
+      {/* Brand Header (Figma I1294:30914;1294:22697) */}
+      <div className="flex items-center gap-[12px] px-[26px] py-[15px] w-full shrink-0">
+        <div className="bg-white rounded-[12px] size-[50px] relative overflow-hidden shrink-0 shadow-[0px_1px_3.8px_0px_rgba(0,0,0,0.12)] flex items-center justify-center">
           <img
             src={assets.dashboardLogo || assets.pivodentLogo}
             alt="Pivodent"
-            className="w-8.5 h-8.5 object-contain"
+            className="w-[38px] h-[37px] object-contain rounded-[4px]"
           />
         </div>
-        <div className="flex flex-col justify-center">
-          <div
-            style={{
-              background: 'linear-gradient(90deg, #1A5C54 0%, #00100E 100%)',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-              fontSize: 20,
-              fontFamily: "'Work Sans', sans-serif",
-              fontWeight: '700',
-              lineHeight: '30px',
-              wordWrap: 'break-word',
-              letterSpacing: '-0.01em',
-            }}
-          >
+        <div className="flex flex-col items-start min-w-0">
+          <span className="text-[#0c3433] text-[17px] font-bold leading-[22px] tracking-[0.01em]">
             PIVODENT
-          </div>
-          <div
-            style={{
-              color: '#486D69',
-              fontSize: 12,
-              fontFamily: "'Quattrocento', Georgia, serif",
-              fontWeight: '400',
-              lineHeight: '16px',
-            }}
-          >
-            Dental Clinic
-          </div>
+          </span>
+          <span className="text-[#98aba0] text-[11px] font-normal leading-[14px] truncate max-w-[140px]">
+            {clinic?.clinic_name || 'Dental Clinic'}
+          </span>
         </div>
       </div>
 
-      {/* Main Navigation */}
-      <nav className="flex-1 space-y-4.5" aria-label="Main navigation">
+      {/* Main Navigation (Figma I1294:30914;436:16358) */}
+      <nav className="flex-1 flex flex-col gap-[20px] w-[204px] items-start" aria-label="Main navigation">
         {visibleNavItems.map((item) => {
           const isActive = activeTab === item.id;
           return (
             <button
               key={item.id}
+              type="button"
+              data-tour={`nav-${item.id}`}
               onClick={() => setActiveTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`w-full flex items-center gap-3.5 px-4 py-3 transition-all duration-150 cursor-pointer group ${
-                isActive ? '' : 'hover:bg-slate-50/70'
+              style={isActive ? ACTIVE_NAV_STYLE : INACTIVE_NAV_STYLE}
+              className={`w-full flex items-center gap-[12px] px-[16px] py-[10px] transition-all duration-150 cursor-pointer group ${
+                isActive ? '' : 'hover:bg-[#eef6f5]'
               }`}
-              style={
-                isActive
-                  ? {
-                      background:
-                        'linear-gradient(#FFFFFF, #FFFFFF) padding-box, linear-gradient(90deg, #FFFFFF 0%, #0F3E38 100%) border-box',
-                      border: '1.5px solid transparent',
-                      borderRadius: 8,
-                      boxShadow: '0px 4px 14px rgba(15, 62, 56, 0.08), 0px 1px 3px rgba(0, 0, 0, 0.04)',
-                    }
-                  : {
-                      background: 'transparent',
-                      border: '1.5px solid transparent',
-                      borderRadius: 8,
-                    }
-              }
             >
-              <div className="w-5 h-5 flex items-center justify-center shrink-0">
+              <div className="size-[17px] flex items-center justify-center shrink-0">
                 <img
                   src={item.icon}
-                  alt={item.label}
-                  className="w-4.5 h-4.5 object-contain transition-all"
-                  style={getIconStyle(item.id, isActive)}
+                  alt=""
+                  className={`size-[17px] object-contain transition-opacity ${
+                    isActive ? 'opacity-100' : 'opacity-85 group-hover:opacity-100'
+                  }`}
                 />
               </div>
               <span
-                style={{
-                  color: isActive ? '#0F3E38' : '#6A7282',
-                  fontSize: 14.5,
-                  fontFamily: "'Work Sans', sans-serif",
-                  fontWeight: isActive ? '600' : '500',
-                  lineHeight: '20px',
-                }}
-                className={isActive ? '' : 'group-hover:text-[#0F3E38] transition-colors'}
+                className={`text-[14px] leading-[20px] whitespace-nowrap text-left transition-colors ${
+                  isActive
+                    ? 'text-[#021916] font-semibold'
+                    : 'text-[#315451] font-medium group-hover:text-[#0F3E38]'
+                }`}
               >
-                {item.label}
+                {getNavLabel(item)}
               </span>
             </button>
           );
         })}
       </nav>
 
-      {/* Footer / Sign Out Section */}
-      <div className="mt-auto pt-6">
+      {/* Footer / Sign Out Section (Figma I1294:30914;441:20367) */}
+      <div className="mt-auto w-[204px] py-[5px]">
         <button
+          type="button"
           onClick={onLogout}
-          className="w-full flex items-center gap-3.5 px-4 py-3 transition-all duration-150 cursor-pointer group hover:bg-slate-50/70"
-          style={{
-            border: '1.5px solid transparent',
-            borderRadius: 8,
-          }}
+          style={INACTIVE_NAV_STYLE}
+          className="w-full flex items-center gap-[10px] px-[16px] py-[10px] transition-all duration-150 cursor-pointer group hover:bg-[#eef6f5]"
         >
-          <div className="w-5 h-5 flex items-center justify-center shrink-0">
+          <div className="size-[16px] flex items-center justify-center shrink-0">
             <img
-              src={assets.iconSignOut}
-              alt="Sign out"
-              className="w-4.5 h-4.5 object-contain transition-opacity"
+              src={assets.figmaNavSignout}
+              alt=""
+              className="size-[16px] object-contain opacity-85 group-hover:opacity-100 transition-opacity"
             />
           </div>
-          <span
-            style={{
-              color: '#6A7282',
-              fontSize: 14.5,
-              fontFamily: "'Work Sans', sans-serif",
-              fontWeight: '500',
-              lineHeight: '20px',
-            }}
-            className="group-hover:text-[#0F3E38] transition-colors"
-          >
+          <span className="text-[#315451] group-hover:text-[#0F3E38] text-[14px] font-medium leading-[20px] transition-colors">
             Sign out
           </span>
         </button>
