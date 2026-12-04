@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Clinic;
 use App\Http\Controllers\Controller;
 use App\Models\{Clinic, ClinicStaff, Patient, Subscription, SubscriptionPlan};
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class SubscriptionController extends Controller
 {
@@ -13,7 +15,14 @@ class SubscriptionController extends Controller
      */
     public function getSubscription(Request $request)
     {
-        $clinicId = $request->user()->clinic_id ?? 2;
+        if (Gate::has('manage-subscription') && !Gate::allows('manage-subscription')) {
+            return response()->json(['message' => 'Unauthorized: Only clinic owners can view subscription details.'], 403);
+        }
+
+        $clinicId = $request->user()->clinic_id;
+        if (!$clinicId) {
+            return response()->json(['message' => 'Unauthorized: User has no associated clinic.'], 403);
+        }
         $clinic = Clinic::findOrFail($clinicId);
 
         // Fetch subscription with plan
@@ -22,13 +31,17 @@ class SubscriptionController extends Controller
             ->latest()
             ->first();
 
-        // Calculate real-time clinic usage stats
+        // Calculate real-time clinic usage stats (PostgreSQL-safe CAST on json permissions column)
+        $driver = \Illuminate\Support\Facades\DB::getDriverName();
         $dentistsCount = ClinicStaff::where('clinic_id', $clinicId)
-            ->where(function ($q) {
+            ->where(function ($q) use ($driver) {
                 $q->where('role', 'doctor')
-                  ->orWhere('role', 'dentist')
-                  ->orWhere('permissions', 'like', '%dentist%')
-                  ->orWhere('permissions', 'like', '%Dentist%');
+                  ->orWhere('role', 'dentist');
+                if ($driver === 'pgsql') {
+                    $q->orWhereRaw('LOWER(CAST(permissions AS TEXT)) LIKE ?', ['%dentist%']);
+                } else {
+                    $q->orWhereRaw('LOWER(permissions) LIKE ?', ['%dentist%']);
+                }
             })
             ->count();
 
@@ -72,12 +85,26 @@ class SubscriptionController extends Controller
      */
     public function changePlan(Request $request)
     {
-        $clinicId = $request->user()->clinic_id ?? 2;
+        if (Gate::has('manage-subscription') && !Gate::allows('manage-subscription')) {
+            return response()->json(['message' => 'Unauthorized: Only clinic owners can change subscription plans.'], 403);
+        }
+
+        $clinicId = $request->user()->clinic_id;
+        if (!$clinicId) {
+            return response()->json(['message' => 'Unauthorized: User has no associated clinic.'], 403);
+        }
         $request->validate([
-            'plan_code' => 'required|string|exists:subscription_plans,plan_code',
+            'plan_code' => [
+                'required',
+                'string',
+                'max:64',
+                Rule::exists('subscription_plans', 'plan_code')->where('is_active', true),
+            ],
         ]);
 
-        $newPlan = SubscriptionPlan::where('plan_code', $request->plan_code)->firstOrFail();
+        $newPlan = SubscriptionPlan::where('plan_code', $request->plan_code)
+            ->where('is_active', true)
+            ->firstOrFail();
 
         $subscription = Subscription::updateOrCreate(
             ['clinic_id' => $clinicId],
@@ -90,6 +117,10 @@ class SubscriptionController extends Controller
                 'trial_ends_at' => null,
             ]
         );
+
+        Clinic::where('id', $clinicId)
+            ->where('status', 'trial')
+            ->update(['status' => 'active']);
 
         return response()->json([
             'success' => true,

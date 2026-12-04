@@ -31,7 +31,8 @@ class NotificationController extends Controller
         $pendingQuery = Appointment::where('clinic_id', $clinicId)
             ->whereIn('status', ['pending', 'Pending'])
             ->with(['patient', 'service'])
-            ->orderByDesc('created_at');
+            ->orderByDesc('created_at')
+            ->limit(100);
 
         if ($clearedAt) {
             $pendingQuery->where('created_at', '>', $clearedAt);
@@ -100,7 +101,7 @@ class NotificationController extends Controller
 
         // 3. Recent confirmed/approved appointments (last 7 days)
         $approvedQuery = Appointment::where('clinic_id', $clinicId)
-            ->whereIn('status', ['approved', 'Approved'])
+            ->whereIn('status', ['approved', 'Approved', 'confirmed', 'Confirmed'])
             ->where('updated_at', '>=', now()->subDays(7))
             ->with(['patient', 'service'])
             ->orderByDesc('updated_at')
@@ -171,6 +172,14 @@ class NotificationController extends Controller
      */
     public function markAsRead(Request $request, string $id)
     {
+        if (!preg_match('/^[A-Za-z0-9_\-:]{1,100}$/', $id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid notification ID format.',
+                'errors' => ['id' => ['The notification ID format is invalid.']],
+            ], 422);
+        }
+
         $staff = $request->user();
         $readIds = Cache::get("clinic_notifs_read_{$staff->id}", []);
         if (!is_array($readIds)) {
@@ -179,6 +188,9 @@ class NotificationController extends Controller
 
         if (!in_array($id, $readIds, true)) {
             $readIds[] = $id;
+            if (count($readIds) > 500) {
+                $readIds = array_slice($readIds, -500);
+            }
             Cache::put("clinic_notifs_read_{$staff->id}", $readIds, now()->addDays(30));
         }
 
