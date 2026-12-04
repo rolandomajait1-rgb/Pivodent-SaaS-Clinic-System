@@ -1,459 +1,294 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Section, Container, Badge, Heading, FadeIn } from '../../../design-system';
+import { Section, Container, Heading, FadeIn } from '../../../design-system';
 import UnifiedBackground from './UnifiedBackground.jsx';
 import assets from '../../../assets';
 
-const ROW_1_SCREENS = [
-  { image: assets.dentalScheduleUi, alt: 'pivodent.ph/scheduler', title: 'Clinical Scheduler Desk' },
-  { image: assets.dentalPatientsUi, alt: 'pivodent.ph/records', title: 'Electronic EHR Records' },
-  { image: assets.dentalOfficeMockup, alt: 'pivodent.ph/analytics', title: 'Executive Analytics Panel' },
-  { image: assets.dentalPatientsUi, alt: 'pivodent.ph/prescriptions', title: 'Digital Prescription Desk' },
+const ALL_SCREENS = [
+  {
+    id: 'dashboard',
+    url: 'pivodent.ph/dashboard',
+    tag: 'Clinic Overview',
+    title: 'Clinic Overview Dashboard',
+    description: 'Track daily bookings, clinic revenue, pending approvals, and role-specific priorities in one view.',
+    image: assets.heroDashboard,
+  },
+  {
+    id: 'appointments',
+    url: 'pivodent.ph/appointments',
+    tag: 'Scheduler & Queue',
+    title: 'Appointments & Live Queue',
+    description: 'Manage chair slots, approve Messenger booking requests, and track arriving walk-in patients.',
+    image: assets.heroAppointments,
+  },
+  {
+    id: 'patients',
+    url: 'pivodent.ph/patients',
+    tag: 'Patient EHR & e-Rx',
+    title: 'Digital Patient Records',
+    description: 'Centralize patient intake, dentist-only SOAP notes, treatment logs, and printable prescriptions.',
+    image: assets.heroPatients,
+  },
+  {
+    id: 'reports',
+    url: 'pivodent.ph/reports',
+    tag: 'Reports & Analytics',
+    title: 'Clinic Reports & Exports',
+    description: 'Review completed procedures, no-show metrics, and revenue breakdowns with clean CSV exports.',
+    image: assets.heroReports,
+  },
+  {
+    id: 'staff',
+    url: 'pivodent.ph/access-control',
+    tag: '4-Role Access',
+    title: 'Team & Access Control',
+    description: 'Invite Owners, Admins, Dentists, and Assistants with server-enforced clinical and billing boundaries.',
+    image: assets.heroStaffUsers,
+  },
+  {
+    id: 'inbox',
+    url: 'pivodent.ph/inbox',
+    tag: 'Unified Inbox',
+    title: 'Messenger & Email Inbox',
+    description: 'Reply to patients live, take over chatbot conversations, and manage forwarded booking requests.',
+    image: assets.heroMessengerInbox,
+  },
+  {
+    id: 'settings',
+    url: 'pivodent.ph/settings',
+    tag: 'Clinic Setup',
+    title: 'Clinic Profile & Settings',
+    description: 'Configure clinic branding, Messenger & SMTP channels, operating hours, and dental services.',
+    image: assets.heroClinicSettings,
+  },
 ];
 
-const ROW_2_SCREENS = [
-  { image: assets.illustrationChatbot, alt: 'pivodent.ph/chatbot', title: 'SmileBot AI Messenger' },
-  { image: assets.illustrationScheduling, alt: 'pivodent.ph/scheduler', title: 'Drag-and-Drop Clinic Calendar' },
-  { image: assets.illustrationPatients, alt: 'pivodent.ph/patients', title: 'Patient Profile Intake' },
-  { image: assets.dentalOfficeMockup, alt: 'pivodent.ph/calendar', title: 'Multi-Dentist Clinic Overview' },
-];
+// Row 1 scrolls left; Row 2 scrolls right — seamless looping across all 7 workspace screens
+const ROW_1_INDICES = [0, 5, 1, 2];
+const ROW_2_INDICES = [3, 4, 6, 0];
+
+function MarqueeCard({ screen, onSelect }) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className="w-[420px] sm:w-[500px] lg:w-[560px] p-[1.5px] rounded-[24px] bg-linear-to-br from-slate-200/90 to-slate-300/70 hover:from-primary/60 hover:to-teal-400/70 shadow-[0_12px_32px_rgba(0,40,36,0.06)] hover:shadow-[0_22px_50px_rgba(0,78,71,0.16)] shrink-0 transform hover:-translate-y-2 transition-all duration-300 cursor-pointer flex flex-col group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <div className="w-full bg-white rounded-[22.5px] overflow-hidden flex flex-col">
+        {/* macOS Browser Top Chrome */}
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-linear-to-b from-slate-50 to-slate-100 border-b border-slate-200/70 shrink-0 select-none">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-400/90" />
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-400/90" />
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/90" />
+          </div>
+          <div className="bg-white/90 text-slate-500 text-[10px] font-semibold px-3.5 py-0.5 rounded-full border border-slate-200/80 flex-1 min-w-0 max-w-[190px] sm:max-w-[220px] flex items-center justify-center gap-1.5">
+            <span className="material-symbols-outlined text-[10px] text-slate-400 shrink-0">lock</span>
+            <span className="truncate">{screen.url}</span>
+          </div>
+          <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400 shrink-0">
+            {screen.tag}
+          </span>
+        </div>
+
+        {/* Screenshot Viewport */}
+        <div className="w-full aspect-[1024/464] overflow-hidden bg-white relative">
+          <img
+            src={screen.image}
+            alt={screen.title}
+            className="w-full h-full object-contain select-none transition-transform duration-500 group-hover:scale-[1.02]"
+          />
+          <div className="absolute bottom-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#061c1a]/80 backdrop-blur-xs text-white text-[10px] font-bold shadow-sm">
+              <span className="material-symbols-outlined text-[13px]">zoom_in</span>
+              Preview
+            </span>
+          </div>
+        </div>
+      </div>
+    </button>
+  );
+}
 
 export default function UseCases() {
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [isHovered, setIsHovered] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(null);
 
-  const tierKeys = ['solo', 'group'];
+  useEffect(() => {
+    if (selectedIndex === null) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
 
-  const tiers = {
-    solo: {
-      type: 'Solo Practitioner',
-      icon: 'person',
-      color: 'text-cyan-600 border-cyan-500/20 bg-cyan-500/5',
-      glow: 'rgba(6, 182, 212, 0.12)',
-      description: 'Manage scheduling, patients, and frontdesk logs all on your own without administrative overwhelm.',
-      features: ['24/7 AI booking assistant', 'Automated check-in reminders', 'Walk-in queue manager'],
-      accentColor: '#0891b2',
-      url: 'pivodent.ph/smilebot-ai',
-      title: 'SmileBot AI Messenger',
-      mockup: (
-        <div className="space-y-3 font-sans text-xs flex-1 flex flex-col justify-end">
-          <div className="bg-slate-800 text-slate-200 rounded-2xl px-4 py-2.5 self-start max-w-[85%] border border-slate-700/50 shadow-xs">
-            Pede po mag-book bukas 3pm?
-          </div>
-          <div className="bg-cyan-600 text-white rounded-2xl px-4 py-2.5 self-end ml-auto max-w-[85%] text-right font-medium shadow-xs">
-            Opo! Available po si Dr. Santos bukas ng 3:00 PM for Oral Prophylaxis. I-book po natin?
-          </div>
-          <div className="bg-slate-800 text-slate-200 rounded-2xl px-4 py-2.5 self-start max-w-[85%] border border-slate-700/50 shadow-xs">
-            Opo, salamat!
-          </div>
-          <div className="bg-cyan-600 text-white rounded-2xl px-4 py-2.5 self-end ml-auto max-w-[85%] text-right font-medium shadow-xs">
-            Confirm! Added to queue. Naka-book na po kayo. See you tomorrow at 3:00 PM! 📅
-          </div>
-        </div>
-      )
-    },
-    group: {
-      type: 'Multi-Dentist Group Clinic',
-      icon: 'groups',
-      color: 'text-purple-600 border-purple-500/20 bg-purple-500/5',
-      glow: 'rgba(139, 92, 246, 0.12)',
-      description: 'Coordinate multiple doctor agendas, treatment chairs, and billing files under one clinical database.',
-      features: ['Shared patient EHR records', 'Multi-calendar timeline per dentist', 'Staff & associate role permissions'],
-      accentColor: '#7c3aed',
-      url: 'pivodent.ph/scheduler',
-      title: 'Clinician Calendar Timeline',
-      mockup: (
-        <div className="space-y-4 font-sans text-xs flex-1">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="bg-slate-800/80 rounded-2xl p-4 border border-slate-700/50">
-              <p className="font-bold text-slate-350 border-b border-slate-700/60 pb-2 mb-3 text-[10px] uppercase tracking-wider">Dr. Santos (Restorative)</p>
-              <div className="bg-purple-950/60 border border-purple-800/40 p-2.5 rounded-xl mb-2.5">
-                <p className="font-bold text-purple-300 leading-tight">Juan Dela Cruz</p>
-                <p className="text-[9.5px] text-slate-400 mt-0.5">9:00 AM • Dental Filling</p>
-              </div>
-              <div className="bg-slate-700/40 p-2.5 rounded-xl">
-                <p className="font-bold text-slate-450 leading-tight">Available</p>
-                <p className="text-[9.5px] text-slate-550 mt-0.5">10:30 AM Slot</p>
-              </div>
-            </div>
-            <div className="bg-slate-800/80 rounded-2xl p-4 border border-slate-700/50">
-              <p className="font-bold text-slate-350 border-b border-slate-700/60 pb-2 mb-3 text-[10px] uppercase tracking-wider">Dr. Lopez (Ortho)</p>
-              <div className="bg-slate-700/40 p-2.5 rounded-xl mb-2.5">
-                <p className="font-bold text-slate-450 leading-tight">Blockout</p>
-                <p className="text-[9.5px] text-slate-550 mt-0.5">9:00 AM • Staff Meeting</p>
-              </div>
-              <div className="bg-purple-950/60 border border-purple-800/40 p-2.5 rounded-xl">
-                <p className="font-bold text-purple-300 leading-tight">Maria Santos</p>
-                <p className="text-[9.5px] text-slate-400 mt-0.5">10:00 AM • Braces Adjust</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )
-    }
-  };
-
-  const getCardStyle = (index, hovered) => {
-    // Relative position in stack: 0 (front), 1 (back)
-    const position = (index - activeIndex + 2) % 2;
-    
-    const zIndex = 20 - position * 10;
-    const scale = 1 - position * 0.05;
-    
-    // Spread cards further down when fanned on hover
-    const fanMultiplier = hovered ? 2.2 : 1.0;
-    const translateY = position * 20 * fanMultiplier;
-    
-    // Slight rotational slant for stacked realism
-    const rotate = position === 0 ? 0 : -2.5;
-    const opacity = 1 - position * 0.25;
-    
-    return {
-      zIndex,
-      scale,
-      y: translateY,
-      rotate,
-      opacity,
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setSelectedIndex(null);
+      else if (e.key === 'ArrowRight') {
+        setSelectedIndex((prev) => (prev + 1) % ALL_SCREENS.length);
+      } else if (e.key === 'ArrowLeft') {
+        setSelectedIndex((prev) => (prev - 1 + ALL_SCREENS.length) % ALL_SCREENS.length);
+      }
     };
-  };
 
-  const handleCardClick = (index) => {
-    const position = (index - activeIndex + 2) % 2;
-    if (position === 0) {
-      setActiveIndex((prev) => (prev + 1) % 2);
-    } else {
-      setActiveIndex(index);
-    }
-  };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [selectedIndex]);
+
+  const activeScreen = selectedIndex !== null ? ALL_SCREENS[selectedIndex] : null;
 
   return (
-    <Section id="use-cases" variant="warm" className="py-20 md:py-28 border-y border-outline-variant/25 section-accent-line relative overflow-hidden">
-      {/* Unified Background System */}
-      <UnifiedBackground />
+    <>
+      <Section id="showcase" variant="warm" className="py-20 md:py-28 border-y border-outline-variant/25 section-accent-line relative overflow-hidden">
+        <UnifiedBackground />
 
-      <Container>
-        <FadeIn className="text-center mb-16">
-          <Badge variant="secondary" className="mb-6">
-            💼 Built for Every Clinic Type
-          </Badge>
-          <Heading level={2} className="mb-4 text-slate-900 leading-tight">
-            Solo Practice or Group Clinic?<br />We've Got You Covered.
-          </Heading>
-          <p className="font-body-lg text-[15.5px] text-slate-650 max-w-2xl mx-auto leading-relaxed font-medium">
-            Whether you are a solo practitioner managing appointments on your own or a busy clinic with multiple associate dentists, Pivodent scales effortlessly.
-          </p>
-        </FadeIn>
+        <Container>
+          {/* Section Header */}
+          <FadeIn className="text-center mb-12 max-w-2xl mx-auto">
+            <Heading level={2} className="mb-4 text-slate-900">
+              Solo Practice or Group Clinic?
+              <span className="block pb-1.5 text-transparent bg-clip-text bg-linear-to-r from-[#004E47] via-teal-600 to-emerald-500">
+                Built for Your Daily Workflow.
+              </span>
+            </Heading>
+            <p className="text-[17px] text-slate-600 leading-relaxed font-medium">
+              Explore the actual Pivodent workspace across every module. Hover to pause or click any screen to inspect it up close.
+            </p>
+          </FadeIn>
 
-        {/* Double Row Looping Gallery - Seamless Marquees */}
-        <div className="relative w-full overflow-hidden py-12 mb-20 pointer-events-auto flex flex-col gap-10">
-          {/* Soft fade gradients on borders */}
-          <div className="absolute inset-y-0 left-0 w-40 bg-linear-to-r from-[#effcf8] via-[#effcf8]/40 to-transparent z-10 pointer-events-none" />
-          <div className="absolute inset-y-0 right-0 w-40 bg-linear-to-l from-white via-white/50 to-transparent z-10 pointer-events-none" />
+          {/* Contained Dual-Row Continuous Infinite Marquee with soft white/mint edge fades */}
+          <div className="relative w-full overflow-hidden py-10 select-none">
+            {/* Soft white & mint fade gradients on left & right borders */}
+            <div className="pointer-events-none absolute inset-y-0 left-0 w-24 sm:w-40 bg-linear-to-r from-[#effcf8] via-[#effcf8]/50 to-transparent z-20" />
+            <div className="pointer-events-none absolute inset-y-0 right-0 w-24 sm:w-40 bg-linear-to-l from-white via-white/60 to-transparent z-20" />
 
-          {/* Row 1 (Scroll Left-to-Right / Forward Marquee) */}
-          <div className="flex gap-8 animate-marquee hover:[animation-play-state:paused] whitespace-nowrap">
-            {/* Copy 1 */}
-            <div className="flex gap-8 shrink-0">
-              {ROW_1_SCREENS.map((screen, idx) => (
-                <div 
-                  key={`r1-c1-${idx}`} 
-                  className="w-[580px] h-[360px] p-[1.5px] rounded-[28px] bg-linear-to-br from-slate-200/80 to-slate-350 hover:from-teal-400 hover:to-cyan-400 shadow-[0_15px_40px_rgba(0,0,0,0.06)] hover:shadow-[0_25px_60px_rgba(13,148,136,0.18)] shrink-0 transform hover:-translate-y-3 hover:scale-104 hover:rotate-1 transition-all duration-500 cursor-pointer flex flex-col justify-between group"
-                >
-                  <div className="w-full h-full bg-white rounded-[27px] overflow-hidden flex flex-col justify-between">
-                    {/* macOS Browser Header Dot Menu */}
-                    <div className="flex items-center justify-between px-5 py-3.5 bg-linear-to-b from-slate-50 to-slate-100 border-b border-slate-200/60 shrink-0 select-none">
-                      <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-full bg-red-400/90 shadow-inner" />
-                        <span className="w-3 h-3 rounded-full bg-yellow-400/90 shadow-inner" />
-                        <span className="w-3 h-3 rounded-full bg-green-400/90 shadow-inner" />
-                      </div>
-                      <div className="bg-slate-200/60 text-slate-550 text-[10px] font-bold px-6 py-0.5 rounded-full border border-slate-300/30 max-w-[240px] truncate tracking-wide flex items-center gap-1.5 font-sans">
-                        <span className="material-symbols-outlined text-[10px] text-slate-400">lock</span>
-                        {screen.alt}
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                        {screen.title}
-                      </div>
-                    </div>
-                    {/* Screen Image Body */}
-                    <div className="flex-1 w-full overflow-hidden bg-slate-50 relative">
-                      <img 
-                        src={screen.image} 
-                        alt={screen.title} 
-                        className="w-full h-full object-cover object-top select-none group-hover:scale-103 transition-transform duration-700" 
-                      />
-                      <div className="absolute inset-0 bg-slate-900/[0.02] group-hover:opacity-0 transition-opacity duration-300 pointer-events-none" />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            {/* Copy 2 for seamless loop */}
-            <div className="flex gap-8 shrink-0" aria-hidden="true">
-              {ROW_1_SCREENS.map((screen, idx) => (
-                <div 
-                  key={`r1-c2-${idx}`} 
-                  className="w-[580px] h-[360px] p-[1.5px] rounded-[28px] bg-linear-to-br from-slate-200/80 to-slate-350 hover:from-teal-400 hover:to-cyan-400 shadow-[0_15px_40px_rgba(0,0,0,0.06)] hover:shadow-[0_25px_60px_rgba(13,148,136,0.18)] shrink-0 transform hover:-translate-y-3 hover:scale-104 hover:rotate-1 transition-all duration-500 cursor-pointer flex flex-col justify-between group"
-                >
-                  <div className="w-full h-full bg-white rounded-[27px] overflow-hidden flex flex-col justify-between">
-                    {/* macOS Browser Header Dot Menu */}
-                    <div className="flex items-center justify-between px-5 py-3.5 bg-linear-to-b from-slate-50 to-slate-100 border-b border-slate-200/60 shrink-0 select-none">
-                      <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-full bg-red-400/90 shadow-inner" />
-                        <span className="w-3 h-3 rounded-full bg-yellow-400/90 shadow-inner" />
-                        <span className="w-3 h-3 rounded-full bg-green-400/90 shadow-inner" />
-                      </div>
-                      <div className="bg-slate-200/60 text-slate-550 text-[10px] font-bold px-6 py-0.5 rounded-full border border-slate-300/30 max-w-[240px] truncate tracking-wide flex items-center gap-1.5 font-sans">
-                        <span className="material-symbols-outlined text-[10px] text-slate-400">lock</span>
-                        {screen.alt}
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                        {screen.title}
-                      </div>
-                    </div>
-                    {/* Screen Image Body */}
-                    <div className="flex-1 w-full overflow-hidden bg-slate-50 relative">
-                      <img 
-                        src={screen.image} 
-                        alt={screen.title} 
-                        className="w-full h-full object-cover object-top select-none group-hover:scale-103 transition-transform duration-700" 
-                      />
-                      <div className="absolute inset-0 bg-slate-900/[0.02] group-hover:opacity-0 transition-opacity duration-300 pointer-events-none" />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Row 2 (Scroll Right-to-Left / Reverse Marquee) */}
-          <div className="flex gap-8 animate-marquee-reverse hover:[animation-play-state:paused] whitespace-nowrap">
-            {/* Copy 1 */}
-            <div className="flex gap-8 shrink-0">
-              {ROW_2_SCREENS.map((screen, idx) => (
-                <div 
-                  key={`r2-c1-${idx}`} 
-                  className="w-[580px] h-[360px] p-[1.5px] rounded-[28px] bg-linear-to-br from-slate-200/80 to-slate-350 hover:from-cyan-400 hover:to-purple-400 shadow-[0_15px_40px_rgba(0,0,0,0.06)] hover:shadow-[0_25px_60px_rgba(124,58,237,0.18)] shrink-0 transform hover:-translate-y-3 hover:scale-104 hover:-rotate-1 transition-all duration-500 cursor-pointer flex flex-col justify-between group"
-                >
-                  <div className="w-full h-full bg-white rounded-[27px] overflow-hidden flex flex-col justify-between">
-                    {/* macOS Browser Header Dot Menu */}
-                    <div className="flex items-center justify-between px-5 py-3.5 bg-linear-to-b from-slate-50 to-slate-100 border-b border-slate-200/60 shrink-0 select-none">
-                      <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-full bg-red-400/90 shadow-inner" />
-                        <span className="w-3 h-3 rounded-full bg-yellow-400/90 shadow-inner" />
-                        <span className="w-3 h-3 rounded-full bg-green-400/90 shadow-inner" />
-                      </div>
-                      <div className="bg-slate-200/60 text-slate-550 text-[10px] font-bold px-6 py-0.5 rounded-full border border-slate-300/30 max-w-[240px] truncate tracking-wide flex items-center gap-1.5 font-sans">
-                        <span className="material-symbols-outlined text-[10px] text-slate-400">lock</span>
-                        {screen.alt}
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                        {screen.title}
-                      </div>
-                    </div>
-                    {/* Screen Image Body */}
-                    <div className="flex-1 w-full overflow-hidden bg-slate-50 relative">
-                      <img 
-                        src={screen.image} 
-                        alt={screen.title} 
-                        className="w-full h-full object-cover object-top select-none group-hover:scale-103 transition-transform duration-700" 
-                      />
-                      <div className="absolute inset-0 bg-slate-900/[0.02] group-hover:opacity-0 transition-opacity duration-300 pointer-events-none" />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            {/* Copy 2 for seamless loop */}
-            <div className="flex gap-8 shrink-0" aria-hidden="true">
-              {ROW_2_SCREENS.map((screen, idx) => (
-                <div 
-                  key={`r2-c2-${idx}`} 
-                  className="w-[580px] h-[360px] p-[1.5px] rounded-[28px] bg-linear-to-br from-slate-200/80 to-slate-350 hover:from-cyan-400 hover:to-purple-400 shadow-[0_15px_40px_rgba(0,0,0,0.06)] hover:shadow-[0_25px_60px_rgba(124,58,237,0.18)] shrink-0 transform hover:-translate-y-3 hover:scale-104 hover:-rotate-1 transition-all duration-500 cursor-pointer flex flex-col justify-between group"
-                >
-                  <div className="w-full h-full bg-white rounded-[27px] overflow-hidden flex flex-col justify-between">
-                    {/* macOS Browser Header Dot Menu */}
-                    <div className="flex items-center justify-between px-5 py-3.5 bg-linear-to-b from-slate-50 to-slate-100 border-b border-slate-200/60 shrink-0 select-none">
-                      <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-full bg-red-400/90 shadow-inner" />
-                        <span className="w-3 h-3 rounded-full bg-yellow-400/90 shadow-inner" />
-                        <span className="w-3 h-3 rounded-full bg-green-400/90 shadow-inner" />
-                      </div>
-                      <div className="bg-slate-200/60 text-slate-550 text-[10px] font-bold px-6 py-0.5 rounded-full border border-slate-300/30 max-w-[240px] truncate tracking-wide flex items-center gap-1.5 font-sans">
-                        <span className="material-symbols-outlined text-[10px] text-slate-400">lock</span>
-                        {screen.alt}
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                        {screen.title}
-                      </div>
-                    </div>
-                    {/* Screen Image Body */}
-                    <div className="flex-1 w-full overflow-hidden bg-slate-50 relative">
-                      <img 
-                        src={screen.image} 
-                        alt={screen.title} 
-                        className="w-full h-full object-cover object-top select-none group-hover:scale-103 transition-transform duration-700" 
-                      />
-                      <div className="absolute inset-0 bg-slate-900/[0.02] group-hover:opacity-0 transition-opacity duration-300 pointer-events-none" />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-
-        {/* Tab-driven visualizer split layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center max-w-[1100px] mx-auto">
-          {/* Left Column: Clinic Size Selectors */}
-          <div className="lg:col-span-5 space-y-4">
-            <p className="text-[12.5px] uppercase font-bold tracking-widest text-[#004e47] mb-2">Practice Profile Selector</p>
-            {tierKeys.map((key, index) => {
-              const data = tiers[key];
-              const isActive = activeIndex === index;
-              return (
-                <button
-                  key={key}
-                  onClick={() => setActiveIndex(index)}
-                  className={`w-full p-[1px] rounded-[22px] transition-all duration-300 relative select-none cursor-pointer ${
-                    isActive 
-                      ? 'bg-linear-to-br from-slate-350 to-slate-450 shadow-md ring-2 ring-slate-200/50' 
-                      : 'bg-transparent border-none shadow-none'
-                  }`}
-                >
-                  <div className={`w-full h-full flex items-start gap-4 p-5 rounded-[21px] text-left transition-colors duration-300 ${
-                    isActive ? 'bg-white' : 'bg-white/40 hover:bg-white/70'
-                  }`}>
-                    {/* Icon Indicator */}
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center border ${
-                      isActive ? data.color : 'bg-slate-50 text-slate-500 border-slate-200'
-                    } shrink-0`}>
-                      <span className="material-symbols-outlined text-[20px]" style={{ fontVariationSettings: "'FILL' 1" }}>
-                        {data.icon}
-                      </span>
-                    </div>
-
-                    {/* Text details */}
-                    <div className="space-y-1.5 flex-1">
-                      <h4 className="text-[16px] font-black text-slate-800 tracking-tight leading-none font-display">{data.type}</h4>
-                      <p className="text-[14px] text-slate-600 leading-relaxed font-medium">{data.description}</p>
-                      
-                      {/* Accordion checklist details */}
-                      <AnimatePresence initial={false}>
-                        {isActive && (
-                          <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: 'auto', opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            transition={{ duration: 0.3, ease: 'easeInOut' }}
-                            className="overflow-hidden pt-3 flex flex-col gap-2 border-t border-slate-100 mt-2"
-                          >
-                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Key Capabilities:</span>
-                            <div className="flex flex-col gap-2">
-                              {data.features.map(feat => (
-                                <div key={feat} className="flex items-center gap-2 text-[13px] font-bold text-slate-800">
-                                  <span className="material-symbols-outlined text-[14px] text-teal-600 font-extrabold" style={{ fontVariationSettings: "'FILL' 1" }}>check</span>
-                                  {feat}
-                                </div>
-                              ))}
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-
-                    {/* Active highlight side line */}
-                    {isActive && (
-                      <div 
-                        className="absolute left-0 top-0 bottom-0 w-1 rounded-l-[21px]" 
-                        style={{ backgroundColor: data.accentColor }}
-                      />
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right Column: Dynamic Visual 3D Stack Canvas */}
-          <div className="lg:col-span-7 select-none">
-            <div 
-              className="relative w-full max-w-[460px] h-[340px] mx-auto cursor-pointer"
-              onMouseEnter={() => setIsHovered(true)}
-              onMouseLeave={() => setIsHovered(false)}
-            >
-              {tierKeys.map((key, index) => {
-                const data = tiers[key];
-                const cardStyle = getCardStyle(index, isHovered);
-                const isActive = index === activeIndex;
-
-                return (
-                  <motion.div
-                    key={key}
-                    style={{
-                      transformOrigin: 'top center',
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                    }}
-                    animate={cardStyle}
-                    transition={{
-                      type: 'spring',
-                      stiffness: 260,
-                      damping: 24,
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleCardClick(index);
-                    }}
-                    className={`p-[1.5px] rounded-[24px] bg-linear-to-br transition-all duration-300 ${
-                      isActive 
-                        ? 'from-slate-350 to-slate-450 shadow-2xl' 
-                        : 'from-slate-200/80 to-slate-300 shadow-sm'
-                    }`}
+            <div className="flex flex-col gap-6 sm:gap-8">
+              {/* Row 1: Continuous Left Scroll */}
+              <div className="animate-marquee">
+                {[0, 1].map((copy) => (
+                  <div
+                    key={`row1-copy-${copy}`}
+                    className="flex gap-6 sm:gap-7 pr-6 sm:pr-7 shrink-0"
+                    aria-hidden={copy === 1}
                   >
-                    <div className="w-full h-full bg-[#111827] text-white rounded-[22.5px] p-5 flex flex-col justify-between flex-1 relative overflow-hidden">
-                      
-                      {/* Top Part: Dynamic decorative backdrop glow */}
-                      <div 
-                        className="absolute inset-0 -z-10 blur-3xl opacity-20 transition-all duration-500 pointer-events-none" 
-                        style={{
-                          background: `radial-gradient(circle at center, ${data.glow} 0%, transparent 70%)`
-                        }}
+                    {ROW_1_INDICES.map((screenIdx, i) => (
+                      <MarqueeCard
+                        key={`r1-${copy}-${i}`}
+                        screen={ALL_SCREENS[screenIdx]}
+                        onSelect={() => setSelectedIndex(screenIdx)}
                       />
+                    ))}
+                  </div>
+                ))}
+              </div>
 
-                      {/* macOS Browser Header Dot Menu */}
-                      <div className="flex items-center justify-between pb-3.5 border-b border-slate-800/80 mb-4 shrink-0 select-none">
-                        <div className="flex items-center gap-2">
-                          <span className="w-3 h-3 rounded-full bg-red-400/90 shadow-inner" />
-                          <span className="w-3 h-3 rounded-full bg-yellow-400/90 shadow-inner" />
-                          <span className="w-3 h-3 rounded-full bg-green-400/90 shadow-inner" />
-                        </div>
-                        <div className="bg-slate-800/60 text-slate-400 text-[9.5px] font-bold px-4 py-0.5 rounded-full border border-slate-700/20 max-w-[200px] truncate tracking-wide flex items-center gap-1.5 font-sans">
-                          <span className="material-symbols-outlined text-[9.5px] text-slate-550">lock</span>
-                          {data.url}
-                        </div>
-                        <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                          {data.title}
-                        </div>
-                      </div>
-
-                      {/* Mockup Container */}
-                      <div className="flex-grow flex flex-col pointer-events-auto">
-                        {data.mockup}
-                      </div>
-
-                    </div>
-                  </motion.div>
-                );
-              })}
+              {/* Row 2: Continuous Right Scroll (Reverse) */}
+              <div className="animate-marquee-reverse">
+                {[0, 1].map((copy) => (
+                  <div
+                    key={`row2-copy-${copy}`}
+                    className="flex gap-6 sm:gap-7 pr-6 sm:pr-7 shrink-0"
+                    aria-hidden={copy === 1}
+                  >
+                    {ROW_2_INDICES.map((screenIdx, i) => (
+                      <MarqueeCard
+                        key={`r2-${copy}-${i}`}
+                        screen={ALL_SCREENS[screenIdx]}
+                        onSelect={() => setSelectedIndex(screenIdx)}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      </Container>
-    </Section>
+        </Container>
+      </Section>
+
+      {/* Lightbox Preview Modal */}
+      <AnimatePresence>
+        {activeScreen && (
+          <div
+            className="fixed inset-0 z-[100] bg-[#061c1a]/75 backdrop-blur-[4px] flex items-center justify-center p-4 sm:p-6"
+            onClick={() => setSelectedIndex(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeScreen.title}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white border border-slate-200 rounded-[22px] shadow-2xl w-full max-w-[1040px] overflow-hidden flex flex-col max-h-[92vh]"
+            >
+              {/* Modal Top Bar */}
+              <div className="flex items-center justify-between gap-4 px-5 py-3.5 bg-slate-50 border-b border-slate-200/80 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-400/90" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400/90" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/90" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-[14px] font-extrabold text-slate-900 truncate">
+                      {activeScreen.title}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 truncate">{activeScreen.url}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIndex((prev) => (prev - 1 + ALL_SCREENS.length) % ALL_SCREENS.length)}
+                    className="size-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer"
+                    aria-label="Previous screen"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                  </button>
+                  <span className="text-[11px] font-bold text-slate-500 px-1.5">
+                    {selectedIndex + 1} / {ALL_SCREENS.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIndex((prev) => (prev + 1) % ALL_SCREENS.length)}
+                    className="size-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer"
+                    aria-label="Next screen"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIndex(null)}
+                    className="size-8 ml-1 rounded-lg hover:bg-slate-200/70 flex items-center justify-center text-slate-600 cursor-pointer"
+                    aria-label="Close preview"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">close</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Full Screenshot */}
+              <div className="bg-slate-100 overflow-auto flex-1 flex items-center justify-center p-2 sm:p-4">
+                <img
+                  src={activeScreen.image}
+                  alt={activeScreen.title}
+                  className="w-full h-auto rounded-xl border border-slate-200/80 shadow-sm block"
+                />
+              </div>
+
+              {/* Caption */}
+              <div className="px-5 py-3 bg-white border-t border-slate-100 flex items-center justify-between gap-4 shrink-0">
+                <p className="text-[14px] text-slate-600 font-medium">{activeScreen.description}</p>
+                <span className="hidden sm:inline-block text-[10.5px] font-bold text-slate-400 shrink-0">
+                  Use ← → keys or Esc
+                </span>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

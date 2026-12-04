@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Section, Container, Badge, Heading } from '../../../design-system';
+import { Section, Container, Heading } from '../../../design-system';
 import UnifiedBackground from './UnifiedBackground.jsx';
 
 export default function PatientRecord() {
@@ -29,77 +29,64 @@ export default function PatientRecord() {
 
   return (
     <Section id="patient-record" variant="transparent" className="section-accent-line">
-      {/* Unified Background System */}
       <UnifiedBackground />
-      <motion.div
-        className="absolute top-1/3 left-1/3 w-[400px] h-[400px] rounded-full pointer-events-none -z-10"
-        style={{ background: 'radial-gradient(circle, rgba(20,184,166,0.06) 0%, transparent 70%)' }}
-        animate={{ scale: [1, 1.2, 1], opacity: [0.3, 0.6, 0.3] }}
-        transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut', delay: 1 }}
-      />
 
       <Container>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-16 items-center">
 
-        {/* Copy (now on the left) */}
-        <motion.div 
-          initial={{ opacity: 0, x: -30 }} 
-          whileInView={{ opacity: 1, x: 0 }} 
-          transition={{ duration: 0.8, delay: 0.1, ease: [0.16, 1, 0.3, 1] }} 
-          viewport={{ once: true, margin: '-80px' }}
-          className="lg:col-span-6"
-        >
-          <Badge variant="primary" pulse>
-            Patient-Centric Records
-          </Badge>
-          
-          <Heading level={2} className="mb-6 mt-6">
-            Every patient's <span className="font-serif italic font-normal text-primary">complete history</span>, always at your <span className="text-transparent bg-clip-text bg-linear-to-r from-primary to-teal-600">fingertips.</span>
-          </Heading>
-          
-          <p className="text-[16px] text-slate-600 mb-8 leading-relaxed font-medium">
-            A 360° patient dashboard that unites clinical documentation with billing and scheduling. No more searching through paper charts or disconnected apps, because everything fits inside clean, responsive patient profiles.
-          </p>
-          
-          <ul className="space-y-6">
-            {[
-              { icon: 'clinical_notes', title: 'Per-Visit EHR Notes', desc: 'Secure medical history, clinical findings, active allergy list, and next steps in one place.', grad: 'from-primary/10 to-primary/5 text-primary' },
-              { icon: 'medical_services', title: 'Treatment & Procedure History', desc: 'Comprehensive log of completed dental procedures, clinician notes, and follow-up schedules.', grad: 'from-blue-500/10 to-blue-500/5 text-blue-600' },
-              { icon: 'medication', title: 'Digital Prescription Generator', desc: 'Instantly write prescriptions with local dosage templates and generate print-ready PDFs for patients.', grad: 'from-purple-500/10 to-purple-500/5 text-purple-600' },
-              { icon: 'search', title: 'Full-Text Patient Search', desc: 'Find patient files, treatment logs, or medical conditions in milliseconds using phone numbers or names.', grad: 'from-emerald-500/10 to-emerald-500/5 text-emerald-600' },
-              { icon: 'local_hospital', title: 'Priority High-Risk Flagging', desc: 'Instantly label patients with chronic conditions or allergies to guarantee clinical precision.', grad: 'from-rose-500/10 to-rose-500/5 text-rose-600' },
-            ].map((item) => (
-              <li key={item.icon} className="flex gap-4 group cursor-default transform transition-transform duration-300 hover:translate-x-2">
-                <div className={`w-10 h-10 rounded-xl bg-linear-to-br ${item.grad} border border-slate-200/50 flex items-center justify-center shrink-0 shadow-sm transition-all duration-300 group-hover:scale-110 group-hover:shadow-[0_4px_12px_rgba(0,0,0,0.05)]`}>
-                  <span className="material-symbols-outlined text-[18px]" style={{ fontVariationSettings: "'FILL' 1" }}>{item.icon}</span>
-                </div>
-                <div className="transition-transform duration-300 group-hover:translate-x-1">
-                  <h4 className="text-[15px] font-extrabold text-slate-900 leading-tight mb-1 group-hover:text-primary transition-colors">{item.title}</h4>
-                  <p className="text-[13.5px] text-slate-600 font-medium leading-relaxed">{item.desc}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </motion.div>
-
-        {/* Interactive tilt card (now on the right) */}
-        <motion.div 
-          ref={containerRef} 
-          onMouseMove={handleCardMouseMove}
-          onMouseLeave={handleCardMouseLeave}
-          onMouseEnter={handleCardMouseEnter}
-          className="lg:col-span-6 relative h-[520px] flex items-center justify-center perspective-1000 cursor-pointer" 
-          initial={{ opacity: 0, x: 30 }} 
-          whileInView={{ opacity: 1, x: 0 }} 
-          transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }} 
-          viewport={{ once: true, margin: '-80px' }} 
-        >
-          {/* Glassmorphic EHR mockup container */}
-          <div 
-            ref={cardRef} 
-            className="relative bg-white border border-slate-300/40 rounded-3xl w-full max-w-[440px] h-[480px] shadow-[0_8px_24px_rgba(0,40,36,0.08),0_32px_64px_rgba(0,40,36,0.12),0_0_0_1px_rgba(0,78,71,0.04)] flex flex-col overflow-hidden transition-all duration-300"
-            style={{ backgroundColor: '#ffffff' }}
+          {/* Copy (left) */}
+          <motion.div
+            initial={{ opacity: 0, x: -30 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.8, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+            viewport={{ once: true, margin: '-80px' }}
+            className="lg:col-span-6"
           >
+            <Heading level={2} className="mb-6">
+              Every patient&apos;s <span className="font-serif italic font-normal text-primary pr-1">complete history</span>, always at your <span className="inline-block pb-1.5 text-transparent bg-clip-text bg-linear-to-r from-primary to-teal-600">fingertips.</span>
+            </Heading>
+
+            <p className="text-[17px] text-slate-600 mb-8 leading-relaxed font-medium">
+              A unified patient profile that connects medical intake, clinical SOAP notes, treatment history, and digital prescriptions—replacing paper folders and disconnected spreadsheets.
+            </p>
+
+            <ul className="space-y-5">
+              {[
+                { icon: 'clinical_notes', title: 'Per-Visit SOAP & Clinical Notes', desc: 'Dentist-restricted clinical documentation for subjective, objective, assessment, and treatment plans.', grad: 'from-primary/10 to-primary/5 text-primary' },
+                { icon: 'medical_services', title: 'Treatment & Procedure History', desc: 'Complete timeline of dental procedures, attending dentist, and visit status.', grad: 'from-blue-500/10 to-blue-500/5 text-blue-600' },
+                { icon: 'medication', title: 'Digital Prescription Generator (e-Rx)', desc: 'Write structured prescriptions with dosage instructions and print-ready PDF output.', grad: 'from-purple-500/10 to-purple-500/5 text-purple-600' },
+                { icon: 'search', title: 'Fast Patient Lookup', desc: 'Find patient files and visit logs instantly by name, phone number, or email.', grad: 'from-emerald-500/10 to-emerald-500/5 text-emerald-600' },
+              ].map((item) => (
+                <li key={item.icon} className="flex gap-4 group cursor-default">
+                  <div className={`w-10 h-10 rounded-xl bg-linear-to-br ${item.grad} border border-slate-200/50 flex items-center justify-center shrink-0 shadow-sm`}>
+                    <span className="material-symbols-outlined text-[18px]" style={{ fontVariationSettings: "'FILL' 1" }}>{item.icon}</span>
+                  </div>
+                  <div>
+                    <h4 className="text-[16.5px] font-extrabold text-slate-900 leading-tight mb-1 group-hover:text-primary transition-colors">{item.title}</h4>
+                    <p className="text-[14.5px] text-slate-600 font-medium leading-relaxed">{item.desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </motion.div>
+
+          {/* Interactive tilt card (right) */}
+          <motion.div
+            ref={containerRef}
+            onMouseMove={handleCardMouseMove}
+            onMouseLeave={handleCardMouseLeave}
+            onMouseEnter={handleCardMouseEnter}
+            className="lg:col-span-6 relative h-[520px] flex items-center justify-center perspective-1000 cursor-pointer"
+            initial={{ opacity: 0, x: 30 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+            viewport={{ once: true, margin: '-80px' }}
+          >
+            <div
+              ref={cardRef}
+              className="relative bg-white border border-slate-300/40 rounded-3xl w-full max-w-[440px] h-[480px] shadow-[0_8px_24px_rgba(0,40,36,0.08),0_32px_64px_rgba(0,40,36,0.12),0_0_0_1px_rgba(0,78,71,0.04)] flex flex-col overflow-hidden transition-all duration-300"
+              style={{ backgroundColor: '#ffffff' }}
+            >
               {/* Card Header */}
               <div className="px-6 py-5 border-b border-slate-200/30 flex justify-between items-start" style={{ backgroundColor: '#f8fafc' }}>
                 <div>
@@ -111,7 +98,7 @@ export default function PatientRecord() {
                   <p className="text-[11px] text-slate-600 font-medium mt-0.5">+63 917 123 4567</p>
                 </div>
                 <span className="px-3 py-1 bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 text-[9px] font-extrabold uppercase tracking-wider rounded-full flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   Active
                 </span>
               </div>
@@ -123,12 +110,12 @@ export default function PatientRecord() {
                   { id: 'treatments', label: 'Treatments', icon: 'medical_services' },
                   { id: 'prescriptions', label: 'Digital Rx', icon: 'medication' }
                 ].map((tab) => (
-                  <button 
-                    key={tab.id} 
+                  <button
+                    key={tab.id}
                     onClick={(e) => { e.stopPropagation(); setMockupTab(tab.id); }}
                     className={`flex-1 py-3 text-center text-[10px] font-extrabold uppercase tracking-wider rounded-xl transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 ${
-                      mockupTab === tab.id 
-                        ? 'bg-primary text-white shadow-sm font-black' 
+                      mockupTab === tab.id
+                        ? 'bg-primary text-white shadow-sm font-black'
                         : 'text-slate-600 hover:text-primary hover:bg-primary/5'
                     }`}
                   >
@@ -141,7 +128,7 @@ export default function PatientRecord() {
               {/* Tab Body */}
               <div className="flex-1 p-6 overflow-y-auto" style={{ backgroundColor: '#ffffff' }}>
                 {mockupTab === 'profile' && (
-                  <motion.div 
+                  <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4 }}
@@ -166,7 +153,7 @@ export default function PatientRecord() {
                 )}
 
                 {mockupTab === 'treatments' && (
-                  <motion.div 
+                  <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4 }}
@@ -194,7 +181,7 @@ export default function PatientRecord() {
                 )}
 
                 {mockupTab === 'prescriptions' && (
-                  <motion.div 
+                  <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4 }}
@@ -203,9 +190,9 @@ export default function PatientRecord() {
                   >
                     <div>
                       <div className="flex justify-between items-start mb-4">
-                        <span className="font-serif italic font-black text-3xl text-primary dark:text-teal-300 leading-none">Rx</span>
+                        <span className="font-serif italic font-black text-3xl text-primary leading-none">Rx</span>
                         <div className="text-right">
-                          <p className="text-[9px] text-primary uppercase font-semibold">Happy Smiles Dental</p>
+                          <p className="text-[9px] text-primary uppercase font-semibold">Pivodent Dental Clinic</p>
                           <p className="text-[8px] text-slate-500">PRC License #009874</p>
                         </div>
                       </div>
@@ -214,7 +201,7 @@ export default function PatientRecord() {
                           <p className="text-[12px] font-extrabold text-slate-900">Amoxicillin 500mg (Cap)</p>
                           <p className="text-[10px] text-slate-600 font-medium">Qty: 21 capsules • Sig: Take 1 cap every 8 hours for 7 days</p>
                         </div>
-                        <div className="w-full h-px bg-outline-variant/30 dark:bg-slate-300/40" />
+                        <div className="w-full h-px bg-outline-variant/30" />
                         <div className="flex flex-col gap-0.5">
                           <p className="text-[12px] font-extrabold text-slate-900">Mefenamic Acid 500mg (Tab)</p>
                           <p className="text-[10px] text-slate-600 font-medium">Qty: 10 tablets • Sig: Take 1 tab every 6 hours as needed for pain</p>
@@ -228,15 +215,15 @@ export default function PatientRecord() {
                       </div>
                       <div className="text-right">
                         <p className="font-serif italic text-[11px] text-primary font-bold">Dr. Ana Reyes, DMD</p>
-                        <p className="text-[8px] text-slate-500">Signature Authenticated</p>
+                        <p className="text-[8px] text-slate-500">Digital Prescription</p>
                       </div>
                     </div>
                   </motion.div>
                 )}
               </div>
-          </div>
-        </motion.div>
-      </div>
+            </div>
+          </motion.div>
+        </div>
       </Container>
     </Section>
   );

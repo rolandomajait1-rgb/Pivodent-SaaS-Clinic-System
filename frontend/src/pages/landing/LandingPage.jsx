@@ -3,7 +3,6 @@ import { useEffect } from 'react';
 // Section Components
 import Navbar from './sections/Navbar';
 import Hero from './sections/Hero';
-import Integrations from './sections/Integrations';
 import PainPoints from './sections/PainPoints';
 import ChatbotDemo from './sections/ChatbotDemo';
 import EmailAutomation from './sections/EmailAutomation';
@@ -15,45 +14,64 @@ import Pricing from './sections/Pricing';
 import FAQ from './sections/FAQ';
 import CTABanner from './sections/CTABanner';
 import Footer from './sections/Footer';
-import LiveNotifications from './sections/LiveNotifications';
 
 export default function LandingPage(props) {
-  /* Mouse glow with momentum dampening lag */
+  /* Mouse glow with momentum dampening lag — pauses rAF when idle */
   useEffect(() => {
     const glow = document.getElementById('mouseGlow');
-    if (!glow) return;
+    if (!glow) return undefined;
+
     let mouseX = window.innerWidth / 2;
     let mouseY = window.innerHeight / 2;
     let glowX = mouseX;
     let glowY = mouseY;
-    let tid;
-    
-    const handleMouseMove = e => {
+    let tid = null;
+    let animId = null;
+
+    glow.style.left = '0px';
+    glow.style.top = '0px';
+    glow.style.willChange = 'transform, opacity';
+    glow.style.transform = `translate3d(${glowX}px, ${glowY}px, 0) translate(-50%, -50%)`;
+
+    const updateGlow = () => {
+      const dx = mouseX - glowX;
+      const dy = mouseY - glowY;
+
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
+        glowX = mouseX;
+        glowY = mouseY;
+        glow.style.transform = `translate3d(${glowX}px, ${glowY}px, 0) translate(-50%, -50%)`;
+        animId = null;
+        return;
+      }
+
+      glowX += dx * 0.08;
+      glowY += dy * 0.08;
+      glow.style.transform = `translate3d(${glowX}px, ${glowY}px, 0) translate(-50%, -50%)`;
+      animId = requestAnimationFrame(updateGlow);
+    };
+
+    const handleMouseMove = (e) => {
       mouseX = e.clientX;
       mouseY = e.clientY;
       glow.style.opacity = '1';
       clearTimeout(tid);
-      tid = setTimeout(() => { glow.style.opacity = '0.5'; }, 1000);
+      tid = setTimeout(() => {
+        glow.style.opacity = '0.5';
+      }, 1000);
+
+      if (animId === null) {
+        animId = requestAnimationFrame(updateGlow);
+      }
     };
-    
-    let animId;
-    const updateGlow = () => {
-      const dx = mouseX - glowX;
-      const dy = mouseY - glowY;
-      glowX += dx * 0.08;
-      glowY += dy * 0.08;
-      
-      glow.style.left = `${glowX}px`;
-      glow.style.top  = `${glowY}px`;
-      animId = requestAnimationFrame(updateGlow);
-    };
-    
-    document.addEventListener('mousemove', handleMouseMove);
-    animId = requestAnimationFrame(updateGlow);
-    
+
+    document.addEventListener('mousemove', handleMouseMove, { passive: true });
+
     return () => {
       document.removeEventListener('mousemove', handleMouseMove);
-      cancelAnimationFrame(animId);
+      if (animId !== null) {
+        cancelAnimationFrame(animId);
+      }
       clearTimeout(tid);
     };
   }, []);
@@ -63,11 +81,8 @@ export default function LandingPage(props) {
       {/* Mouse Glow Overlay */}
       <div className="mouse-glow" id="mouseGlow" />
 
-      {/* Modular sections */}
       <Navbar {...props} />
       <Hero {...props} />
-      <hr className="border-none h-px bg-linear-to-r from-transparent via-slate-200 to-transparent mx-auto max-w-5xl" />
-      <Integrations {...props} />
       <hr className="border-none h-px bg-linear-to-r from-transparent via-slate-200 to-transparent mx-auto max-w-5xl" />
       <PainPoints {...props} />
       <hr className="border-none h-px bg-linear-to-r from-transparent via-slate-200 to-transparent mx-auto max-w-5xl" />
@@ -89,9 +104,6 @@ export default function LandingPage(props) {
       <hr className="border-none h-px bg-linear-to-r from-transparent via-slate-200 to-transparent mx-auto max-w-5xl" />
       <CTABanner {...props} />
       <Footer {...props} />
-      
-      {/* Floating social proof notifications */}
-      <LiveNotifications {...props} />
     </div>
   );
 }

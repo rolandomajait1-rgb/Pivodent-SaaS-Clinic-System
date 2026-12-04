@@ -12,9 +12,7 @@ export { default as PainPoints } from './PainPoints';
 export { default as PatientRecord } from './PatientRecord';
 export { default as Pricing } from './Pricing';
 export { default as Security } from './Security';
-export { default as SocialProof } from './SocialProof';
 export { default as Stats } from './Stats';
-export { default as TrustBadges } from './TrustBadges';
 export { default as UnifiedBackground } from './UnifiedBackground';
 export { default as UseCases } from './UseCases';
 

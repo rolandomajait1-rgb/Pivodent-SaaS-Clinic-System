@@ -14,9 +14,9 @@ export default function PainPoints({ onGetStarted, onLogin }) {
           <div className="text-center mb-12">
             <Heading level={2} className="mb-3">
               Still Running Your Clinic
-              <span className="block text-transparent bg-clip-text bg-linear-to-r from-error to-rose-400"> the Old Way?</span>
+              <span className="block pb-1.5 text-transparent bg-clip-text bg-linear-to-r from-error to-rose-400"> the Old Way?</span>
             </Heading>
-            <p className="text-slate-600 dark:text-slate-400 text-[15px] max-w-xl mx-auto leading-relaxed">Every missed call and forgotten reminder is lost revenue. Here's what clinics face daily without Pivodent.</p>
+            <p className="text-slate-600 dark:text-slate-400 text-[17px] max-w-xl mx-auto leading-relaxed">Every missed call and forgotten reminder is lost revenue. Here's what clinics face daily without Pivodent.</p>
           </div>
         </FadeIn>
         <motion.div className="max-w-4xl mx-auto space-y-5" variants={STAGGER_CONTAINER_VARIANTS} initial="hidden" whileInView="visible" viewport={{ once: true, margin: '-40px' }}>
@@ -43,8 +43,8 @@ export default function PainPoints({ onGetStarted, onLogin }) {
                   </div>
                 </div>
                 <div className="flex-1">
-                  <p className="text-[11px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-400 mb-1.5">Without Pivodent</p>
-                  <p className="text-[15px] sm:text-[15.5px] text-slate-900 dark:text-white/90 leading-snug font-semibold">{item.before.text}</p>
+                  <p className="text-[12px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-400 mb-1.5">Without Pivodent</p>
+                  <p className="text-[16px] sm:text-[16.5px] text-slate-900 dark:text-white/90 leading-snug font-semibold">{item.before.text}</p>
                 </div>
               </motion.div>
 
@@ -69,8 +69,8 @@ export default function PainPoints({ onGetStarted, onLogin }) {
                   </div>
                 </div>
                 <div className="flex-1">
-                  <p className="text-[11px] font-black uppercase tracking-wider text-teal-600 dark:text-teal-400 mb-1.5">With Pivodent</p>
-                  <p className="text-[15px] sm:text-[15.5px] text-slate-900 dark:text-white/90 leading-snug font-semibold">{item.after.text}</p>
+                  <p className="text-[12px] font-black uppercase tracking-wider text-teal-600 dark:text-teal-400 mb-1.5">With Pivodent</p>
+                  <p className="text-[16px] sm:text-[16.5px] text-slate-900 dark:text-white/90 leading-snug font-semibold">{item.after.text}</p>
                 </div>
               </motion.div>
             </motion.div>
@@ -78,10 +78,10 @@ export default function PainPoints({ onGetStarted, onLogin }) {
         </motion.div>
         <motion.div className="text-center mt-16" variants={FADE_UP_VARIANTS} initial="hidden" whileInView="visible" viewport={{ once: true, margin: '-40px' }}>
           <motion.button onClick={onGetStarted || onLogin} whileHover={{ scale: 1.03, y: -2 }} whileTap={{ scale: 0.97 }} className="bg-linear-to-r from-teal-500 to-emerald-600 text-white font-data-tabular text-[14px] font-bold uppercase tracking-wide px-10 py-4 rounded-full shadow-[0_12px_28px_rgba(20,184,166,0.35)] hover:shadow-[0_16px_36px_rgba(20,184,166,0.5)] hover:-translate-y-0.5 transition-all inline-flex items-center gap-3 group cursor-pointer">
-            Fix This Today • Start Free
+            Start Free Trial
             <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span>
           </motion.button>
-          <p className="text-slate-500 text-[12.5px] mt-6 font-medium">No credit card • 14-day free trial • Cancel anytime</p>
+          <p className="text-slate-500 text-[14px] mt-5 font-medium">No credit card • 14-day free trial • Cancel anytime</p>
         </motion.div>
       </Container>
     </Section>

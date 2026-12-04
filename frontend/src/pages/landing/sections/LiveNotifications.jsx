@@ -14,15 +14,19 @@ export default function LiveNotifications() {
 
   /* Cycle through live notifications */
   useEffect(() => {
+    const dismissTimers = new Set();
+
     const showNotification = () => {
       const randomActivity = LIVE_ACTIVITIES[Math.floor(Math.random() * LIVE_ACTIVITIES.length)];
       const id = Date.now();
       setLiveNotifications(prev => [...prev, { ...randomActivity, id }]);
       
       // Auto-remove after 5 seconds
-      setTimeout(() => {
+      const dismissId = setTimeout(() => {
+        dismissTimers.delete(dismissId);
         setLiveNotifications(prev => prev.filter(n => n.id !== id));
       }, 5000);
+      dismissTimers.add(dismissId);
     };
 
     // Show first notification after 3 seconds, then every 8-12 seconds
@@ -34,6 +38,8 @@ export default function LiveNotifications() {
     return () => {
       clearTimeout(initialDelay);
       clearInterval(interval);
+      dismissTimers.forEach((id) => clearTimeout(id));
+      dismissTimers.clear();
     };
   }, []);
 

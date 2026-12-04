@@ -20,24 +20,24 @@ export default function CTABanner({ onGetStarted, onLogin }) {
 
             {/* Top & Middle Content */}
             <div className="relative z-10 max-w-2xl mx-auto pt-2 space-y-4">
-              <h2 className="text-[36px] sm:text-[48px] md:text-[56px] font-black text-slate-950 tracking-tight leading-[1.12]">
+              <h2 className="text-[36px] sm:text-[48px] md:text-[56px] font-black text-slate-950 tracking-tight leading-[1.18]">
                 Your Clinic Deserves
                 <span className="block mt-1 font-black">
                   <span className="text-[#004E47]">a Better </span>
-                  <span className="text-transparent bg-clip-text bg-linear-to-r from-[#00A86B] via-[#00C48C] to-[#00D28A]">
+                  <span className="inline-block pb-1.5 text-transparent bg-clip-text bg-linear-to-r from-[#00A86B] via-[#00C48C] to-[#00D28A]">
                     Solution
                   </span>
                 </span>
               </h2>
 
-              <p className="text-slate-600 text-[15px] md:text-[17px] font-medium max-w-lg mx-auto leading-relaxed pt-1">
+              <p className="text-slate-600 text-[17px] md:text-[18.5px] font-medium max-w-lg mx-auto leading-relaxed pt-1">
                 Streamline your clinic operations and patient bookings today.
               </p>
 
               <div className="pt-4 md:pt-6">
                 <button
                   onClick={onGetStarted || onLogin}
-                  className="inline-flex items-center gap-2.5 bg-[#004E47] hover:bg-[#003831] text-white font-bold text-[14.5px] md:text-[15.5px] px-8 py-3.5 rounded-full shadow-[0_10px_25px_rgba(0,78,71,0.25)] hover:shadow-[0_15px_35px_rgba(0,78,71,0.35)] hover:scale-103 active:scale-98 transition-all duration-300 cursor-pointer group"
+                  className="inline-flex items-center gap-2.5 bg-[#004E47] hover:bg-[#003831] text-white font-bold text-[15.5px] md:text-[16px] px-8 py-4 rounded-full shadow-[0_10px_25px_rgba(0,78,71,0.25)] hover:shadow-[0_15px_35px_rgba(0,78,71,0.35)] hover:scale-103 active:scale-98 transition-all duration-300 cursor-pointer group"
                 >
                   <span>Get Started For Free</span>
                   <svg 
@@ -54,8 +54,8 @@ export default function CTABanner({ onGetStarted, onLogin }) {
             </div>
 
             {/* Giant Bottom Typography Watermark ("PivoDent") - High Contrast & Prominent */}
-            <div className="relative z-10 w-full mt-10 md:mt-14 pb-8 sm:pb-10 md:pb-14 pointer-events-none select-none text-center">
-              <span className="block text-[85px] sm:text-[140px] md:text-[190px] lg:text-[225px] font-black tracking-tight leading-[0.8] bg-linear-to-b from-[#0f172a] via-[#1e293b] to-[#64748b] bg-clip-text text-transparent drop-shadow-md">
+            <div className="relative z-10 w-full mt-8 md:mt-12 pb-6 sm:pb-8 md:pb-12 pointer-events-none select-none text-center">
+              <span className="block text-[64px] sm:text-[120px] md:text-[175px] lg:text-[215px] font-black tracking-tight leading-[1.06] py-2 bg-linear-to-b from-[#0f172a] via-[#1e293b] to-[#64748b] bg-clip-text text-transparent drop-shadow-md">
                 PivoDent
               </span>
             </div>

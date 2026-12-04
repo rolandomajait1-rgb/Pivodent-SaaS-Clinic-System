@@ -6,8 +6,8 @@ import assets from '../../assets';
 
 export const FADE_UP_VARIANTS = {
   hidden: { opacity: 0, y: 30 },
-  visible: { 
-    opacity: 1, 
+  visible: {
+    opacity: 1,
     y: 0,
     transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1] }
   }
@@ -26,8 +26,8 @@ export const STAGGER_CONTAINER_VARIANTS = {
 
 export const STAGGER_ITEM_VARIANTS = {
   hidden: { opacity: 0, y: 20 },
-  visible: { 
-    opacity: 1, 
+  visible: {
+    opacity: 1,
     y: 0,
     transition: { duration: 0.6, ease: [0.16, 1, 0.3, 1] }
   }
@@ -38,44 +38,16 @@ export const STAGGER_ITEM_VARIANTS = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const HERO_SLIDES = [
-  { src: assets.heroDashboard,    label: 'Dashboard Overview' },
-  { src: assets.heroAppointments, label: 'Appointment Schedule' },
-  { src: assets.heroPatients,     label: 'Patient Information' },
-  { src: assets.heroReports,      label: 'Reports & Analytics' },
-  { src: assets.heroStaffUsers,   label: 'Staff & Users' },
+  { src: assets.heroDashboard,      label: 'Dashboard Overview' },
+  { src: assets.heroMessengerInbox, label: 'Messenger Inbox' },
+  { src: assets.heroAppointments,   label: 'Appointment Calendar' },
+  { src: assets.heroPatients,       label: 'Patient Records' },
+  { src: assets.heroReports,        label: 'Reports & Analytics' },
+  { src: assets.heroStaffUsers,     label: 'Access Control' },
+  { src: assets.heroClinicSettings, label: 'Clinic Settings' },
 ];
 
 export const INTEGRATIONS = [
-  {
-    name: 'GCash',
-    glow: 'rgba(0,92,255,0.20)',
-    icon: (
-      <svg className="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="12" cy="12" r="10" fill="#005CFF"/>
-        <path d="M12 6C8.686 6 6 8.686 6 12C6 15.314 8.686 18 12 18C15.314 18 18 15.314 18 12H15C15 13.657 13.657 15 12 15C10.343 15 9 13.657 9 12C9 10.343 10.343 9 12 9C13.657 9 15 10.343 15 12H18C18 8.686 15.314 6 12 6Z" fill="white"/>
-      </svg>
-    ),
-  },
-  {
-    name: 'Maya',
-    glow: 'rgba(87,0,123,0.20)',
-    icon: (
-      <svg className="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect width="24" height="24" rx="12" fill="#57007B"/>
-        <path d="M7 16V8H9.5L12 11.5L14.5 8H17V16H15.2V10.5L12.5 14H11.5L8.8 10.5V16H7Z" fill="white"/>
-      </svg>
-    ),
-  },
-  {
-    name: 'Semaphore',
-    glow: 'rgba(0,210,138,0.20)',
-    icon: (
-      <svg className="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect width="24" height="24" rx="12" fill="#00D28A"/>
-        <path d="M8 8H16V10H8V8ZM8 12H16V14H8V12ZM8 16H13V18H8V16Z" fill="white"/>
-      </svg>
-    ),
-  },
   {
     name: 'Messenger',
     glow: 'rgba(160,51,255,0.20)',
@@ -93,56 +65,34 @@ export const INTEGRATIONS = [
     ),
   },
   {
-    name: 'Google Calendar',
-    glow: 'rgba(26,115,232,0.20)',
-    icon: (
-      <svg className="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="3" y="4" width="18" height="17" rx="2" fill="#1A73E8"/>
-        <path d="M3 9H21V19C21 20.1 20.1 21 19 21H5C3.9 21 3 20.1 3 19V9Z" fill="white"/>
-        <path d="M7 2V5M17 2V5" stroke="white" strokeWidth="2" strokeLinecap="round"/>
-        <text x="12" y="17" fill="#1A73E8" fontSize="8" fontWeight="bold" textAnchor="middle" fontFamily="sans-serif">31</text>
-      </svg>
-    ),
-  },
-  {
-    name: 'Stripe Payments',
-    glow: 'rgba(99,91,255,0.20)',
-    icon: (
-      <svg className="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect width="24" height="24" rx="12" fill="#635BFF"/>
-        <path d="M11.8 10.3C11.8 9.7 12.3 9.4 13.2 9.4C14.4 9.4 15.4 9.8 16.1 10.2V8C15.2 7.7 14.2 7.5 13.1 7.5C10.2 7.5 8.3 9.1 8.3 11.7C8.3 15.6 13.6 14.8 13.6 16.6C13.6 17.3 12.9 17.7 12 17.7C10.7 17.7 9.5 17.1 8.7 16.6V18.9C9.7 19.3 10.9 19.6 12.1 19.6C15.1 19.6 17.2 18.1 17.2 15.3C17.2 11.2 11.8 12.1 11.8 10.3Z" fill="white"/>
-      </svg>
-    ),
-  },
-  {
-    name: 'SendGrid Email',
+    name: 'Custom SMTP Email',
     glow: 'rgba(0,179,227,0.20)',
     icon: (
       <svg className="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect width="24" height="24" rx="12" fill="#00B3E3"/>
+        <rect width="24" height="24" rx="12" fill="#004E47"/>
         <path d="M6 8L12 12L18 8V16H6V8Z" fill="white"/>
-        <path d="M12 12L18 8H6L12 12Z" fill="#0092B8"/>
+        <path d="M12 12L18 8H6L12 12Z" fill="#45C4B0"/>
       </svg>
     ),
-  }
+  },
 ];
 
 export const PAIN_POINTS = [
   {
-    before: { icon: 'phone_disabled',    text: 'Missed calls = missed patients. No after-hours booking possible.' },
-    after:  { icon: 'smart_toy',         text: 'AI chatbot books patients 24/7, even at midnight automatically.' },
+    before: { icon: 'phone_disabled',    text: 'Missed calls and late Messenger replies mean lost patients after hours.' },
+    after:  { icon: 'smart_toy',         text: 'Messenger chatbot answers inquiries and books appointments 24/7.' },
   },
   {
     before: { icon: 'event_busy',        text: 'Paper logs, sticky notes, and manual double-bookings every day.' },
-    after:  { icon: 'calendar_month',    text: 'Smart digital calendar with drag-and-drop and conflict prevention.' },
+    after:  { icon: 'calendar_month',    text: 'Digital calendar with chair scheduling, approval flow, and conflict checks.' },
   },
   {
     before: { icon: 'folder_off',        text: 'Patient records buried in filing cabinets or scattered spreadsheets.' },
-    after:  { icon: 'clinical_notes',    text: 'Full EHR, treatment history & prescriptions in seconds.' },
+    after:  { icon: 'clinical_notes',    text: 'Centralized patient EHR, SOAP treatment notes, and digital e-Rx in seconds.' },
   },
   {
-    before: { icon: 'notifications_off', text: 'Forgotten reminders and last-minute no-shows cost real revenue.' },
-    after:  { icon: 'mail',             text: 'Automated email confirmations and reminders fired instantly.' },
+    before: { icon: 'notifications_off', text: 'Forgotten reminders and last-minute no-shows leave chairs empty.' },
+    after:  { icon: 'mail',              text: 'Automated email confirmations and reminders sent straight to patients.' },
   },
 ];
 
@@ -151,7 +101,7 @@ export const PRICING_PLANS = [
     name: 'Starter',
     price: '₱1,499',
     period: '/mo',
-    tagline: 'Perfect for solo practitioners.',
+    tagline: 'Built for solo dental practices.',
     features: [
       'Up to 100 patient records',
       'Appointment scheduling calendar',
@@ -174,14 +124,14 @@ export const PRICING_PLANS = [
     tagline: 'The complete clinic toolkit.',
     features: [
       'Unlimited patient records',
-      'EHR & clinical diagnosis history',
+      'EHR, SOAP notes & clinical history',
       'AI Facebook Messenger chatbot (24/7)',
       'Automated email reminders & notices',
       'Customizable email templates',
       'Digital prescription generator (e-Rx)',
-      'Multi-role access (Owner, Dentist, Staff)',
-      'No-show & cancellation protection',
-      'Priority support',
+      '4-role access (Owner, Admin, Dentist, Assistant)',
+      'No-show & cancellation policy rules',
+      'Priority email support',
     ],
     cta: 'Start 14-Day Free Trial',
     highlight: true,
@@ -191,17 +141,16 @@ export const PRICING_PLANS = [
     name: 'Enterprise Clinic',
     price: '₱4,999',
     period: '/mo',
-    tagline: 'Multi-dentist clinic power.',
+    tagline: 'Multi-dentist clinic operations.',
     features: [
       'Everything in Professional',
       'Multi-chair schedule coordination',
       'Custom chatbot message templates',
       'Custom SMTP server integration',
-      'Advanced financial & clinical exports',
+      'Financial & clinical CSV/PDF exports',
       'Role-based granular permissions',
-      'Dedicated onboarding manager',
-      'Priority phone & chat support',
-      '99.9% uptime SLA guarantee',
+      'Guided team onboarding',
+      'Dedicated support channel',
     ],
     cta: 'Contact Sales',
     highlight: false,
@@ -212,88 +161,38 @@ export const PRICING_PLANS = [
 export const FAQS = [
   {
     q: 'Do I need technical knowledge to set up Pivodent?',
-    a: 'No. The guided onboarding wizard walks you through everything: clinic profile, Facebook connection, and email setup. Most clinics are live in under 30 minutes.',
+    a: 'No. The guided onboarding setup walks you through your clinic profile, operating hours, services, Facebook Messenger connection, and email settings in minutes.',
   },
   {
     q: 'Does the Facebook chatbot require a developer to set up?',
-    a: 'No. The Settings panel has a built-in Facebook integration wizard. You just paste your Page ID, Access Token, and verify token with no code needed.',
+    a: 'No. Your clinic settings include a step-by-step Facebook integration panel—just connect your Page ID and Access Token with zero coding required.',
   },
   {
     q: 'How does automated patient communication work?',
-    a: 'Pivodent automatically dispatches instant email confirmations, check-in reminders, and digital prescriptions to your patients as soon as appointments are booked or updated.',
+    a: 'Pivodent sends email confirmations, appointment reminders, and digital prescriptions to patients automatically whenever appointments are booked or updated.',
   },
   {
-    q: 'Is my patient data secure?',
-    a: 'Absolutely. We are fully DPA (Data Privacy Act of 2012) and HIPAA compliant, with end-to-end encryption for all health records.',
+    q: 'How is my clinic and patient data protected?',
+    a: 'Pivodent is built around Philippine Data Privacy Act (RA 10173) principles with strict clinic-level tenant isolation, HTTPS encryption, bcrypt password hashing, and role-based access control.',
   },
   {
-    q: 'Can multiple dentists share one Pivodent account?',
-    a: 'Yes. You can have as many team members as needed. The role system (Owner, Dentist, Staff) ensures each person sees only what is relevant to them.',
+    q: 'Can multiple dentists and staff share one Pivodent account?',
+    a: 'Yes. You can invite your whole team under one clinic workspace. Our 4-role permission system (Owner, Admin, Dentist, Dental Assistant) ensures each role only sees and edits what they are authorized to handle.',
   },
   {
     q: 'What happens to my data if I cancel?',
-    a: 'Your data remains accessible for 30 days after cancellation. You can export all patient records at any time from the dashboard with no lock-in.',
+    a: 'Your clinic records remain accessible during your grace period and can be exported anytime from the Reports module with no lock-in.',
   },
   {
     q: 'Can I use my own email server (SMTP)?',
-    a: 'Yes. The Professional and Enterprise plans support custom SMTP configuration (host, port, TLS/SSL, username, password) so emails come from your own domain.',
+    a: 'Yes. You can configure custom SMTP settings (host, port, TLS/SSL, credentials) so patient notifications are sent directly from your clinic’s own email address.',
   },
 ];
-
-export const TESTIMONIALS = [
-  {
-    name: 'Dr. Ana Reyes',
-    role: 'Clinic Owner · Happy Smiles Dental, Makati',
-    avatar: 'AR',
-    avatarColor: 'from-teal-400 to-emerald-500',
-    image: assets.docAnaReyes,
-    rating: 5,
-    quote: 'Before Pivodent, our front desk was drowning in missed calls and double-bookings. Within 2 weeks, our no-show rate dropped 30% and patients love the automated reminders. Best investment we ever made for our clinic.',
-    stat: '−30% No-Shows',
-  },
-  {
-    name: 'Dr. Mark Villanueva',
-    role: 'Dentist · Villanueva Dental Clinic, Quezon City',
-    avatar: 'MV',
-    avatarColor: 'from-blue-400 to-indigo-500',
-    image: assets.docMarkVillanueva,
-    rating: 5,
-    quote: 'The Facebook chatbot books appointments while I sleep. I wake up to 5 to 10 new bookings every morning without lifting a finger. My staff now spends zero time answering booking messages.',
-    stat: '+40% Bookings',
-  },
-  {
-    name: 'Dr. Carla Santos',
-    role: 'Clinic Director · BrightSmile Dental Group, Cebu',
-    avatar: 'CS',
-    avatarColor: 'from-rose-400 to-pink-500',
-    image: assets.docCarlaSantos,
-    rating: 5,
-    quote: 'We manage 3 clinics from one dashboard now. The superadmin panel alone is worth the Enterprise price. Real-time KPIs for every branch make it like having a full business intelligence tool built in.',
-    stat: '3x Efficiency',
-  },
-  {
-    name: 'Dra. Liza Mendoza',
-    role: 'Pediatric Dentist · KidsFirst Dental, BGC',
-    avatar: 'LM',
-    avatarColor: 'from-amber-400 to-orange-500',
-    image: assets.docLizaMendoza,
-    rating: 5,
-    quote: 'Pivodent replaced 3 separate apps we were paying for. Everything is in one place: patient files, prescriptions, and visit logs. Setup took 20 minutes. Absolutely love it.',
-    stat: '₱18k/mo Saved',
-  },
-];
-
 
 // Helper functions
 export const getIntegrationTheme = (name) => {
   switch (name) {
-    case 'GCash': return 'hover:shadow-[0_8px_24px_rgba(0,92,255,0.18)] hover:border-[#005CFF]';
-    case 'Maya': return 'hover:shadow-[0_8px_24px_rgba(87,0,123,0.18)] hover:border-[#57007B]';
-    case 'Semaphore': return 'hover:shadow-[0_8px_24px_rgba(0,210,138,0.18)] hover:border-[#00D28A]';
     case 'Messenger': return 'hover:shadow-[0_8px_24px_rgba(160,51,255,0.18)] hover:border-[#a033ff]';
-    case 'Google Calendar': return 'hover:shadow-[0_8px_24px_rgba(26,115,232,0.18)] hover:border-[#1A73E8]';
-    case 'Stripe Payments': return 'hover:shadow-[0_8px_24px_rgba(99,91,255,0.18)] hover:border-[#635BFF]';
-    case 'SendGrid Email': return 'hover:shadow-[0_8px_24px_rgba(0,179,227,0.18)] hover:border-[#00B3E3]';
     default: return 'hover:shadow-md hover:border-primary';
   }
 };
