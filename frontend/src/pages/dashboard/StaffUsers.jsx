@@ -1,1262 +1,1054 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { getStaff, createStaff, updateStaff, deleteStaff } from '../../api';
 import { useNotifications } from '../../context/NotificationContext';
-import {
-  Plus,
-  UserPlus,
-  Trash,
-  DotsThreeVertical,
-  MagnifyingGlass,
-  X,
-  User,
-  EnvelopeSimple,
-  LockKey,
-  Check,
-} from '@phosphor-icons/react';
+import ConfirmModal from '../../components/ui/ConfirmModal';
+import { staffSchema, validateWithSchema } from '../../validation/schemas';
 
-// Initials Helper e.g. "Dr. Sarah Jenkins" -> "SJ", "Admin_Name" -> "AD"
-const getInitials = (name) => {
+// Downloaded Figma Assets
+import figmaAddUserIcon from '../../assets/dashboard/clinic-owner/figma-add-user.svg';
+import figmaTeamMembersIcon from '../../assets/dashboard/clinic-owner/figma-team-members.svg';
+import figmaActiveAccountsIcon from '../../assets/dashboard/clinic-owner/figma-active-accounts.svg';
+import figmaDeactivatedIcon from '../../assets/dashboard/clinic-owner/figma-deactivated-accounts.svg';
+import figmaChevronDownRole from '../../assets/dashboard/clinic-owner/figma-chevron-down-role.svg';
+import figmaPermCheck from '../../assets/dashboard/clinic-owner/figma-perm-check.svg';
+import pivodentLogoImg from '../../assets/dashboard/clinic-owner/Pivodent 2.png';
+
+const ROLE_OPTIONS = [
+  'Owner/Administrator',
+  'Admin',
+  'Dental Assistant',
+  'Dentist',
+];
+
+const ROLE_PERMISSIONS = {
+  'Owner/Administrator': [
+    'Full clinic access',
+    'Access control',
+    'Reports and settings',
+    'Subscription management',
+  ],
+  Admin: [
+    'Clinic operations & scheduling',
+    'Patient record management',
+    'Access control & staff management',
+    'Reports & analytics',
+  ],
+  'Dental Assistant': [
+    'Patient intake & queue management',
+    'Schedule calendar assistance',
+    'Patient record viewing',
+    'Chairside support tasks',
+  ],
+  Dentist: [
+    'Clinical workspace & patient records',
+    'Schedule & appointment status',
+    'Treatment notes & procedures',
+    'Own patient consultations',
+  ],
+};
+
+function getInitials(name) {
   if (!name) return 'ST';
   const clean = name.replace(/^Dr\.\s*/i, '').trim();
   const parts = clean.split(' ').filter(Boolean);
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-};
+}
 
-// Role styling helper matching Figma
-const getRoleBadgeStyle = (role = '') => {
-  const r = role.toLowerCase();
-  if (r.includes('admin') && r.includes('restricted')) {
-    return { bg: '#FDE3E7', color: '#C01570', label: 'Admin (restricted)' };
-  }
-  if (r.includes('owner')) {
-    return { bg: '#E5C7FF', color: '#80388E', label: 'Clinic Owner' };
-  }
-  if (r.includes('admin')) {
-    return { bg: '#E5C7FF', color: '#80388E', label: 'Admin' };
-  }
-  if (r.includes('dentist') || r.includes('doctor')) {
-    return { bg: '#E1FFF9', color: '#10AA9D', label: 'Dentist' };
-  }
-  if (r.includes('assistant')) {
-    return { bg: '#F8FDE9', color: '#918658', label: 'Dental Assistant' };
-  }
-  if (r.includes('receptionist')) {
-    return { bg: '#E0F2FE', color: '#0369A1', label: 'Receptionist' };
-  }
-  return { bg: '#E1FFF9', color: '#10AA9D', label: role || 'Staff' };
-};
-
-// Role Assignment options matching Figma UserModal (node 583:30553)
-const FIGMA_ROLE_OPTIONS = [
-  {
-    id: 'Clinic Owner',
-    title: 'Clinic Owner',
-    subtitle: 'Full system access',
-    activeBg: '#E5C7FF',
-    activeBorder: '#80388E',
-    activeText: '#80388E',
-  },
-  {
-    id: 'Admin',
-    title: 'Admin',
-    subtitle: 'Manage clinic operations',
-    activeBg: '#FDE3E7',
-    activeBorder: '#C01570',
-    activeText: '#C01570',
-  },
-  {
-    id: 'Dentist',
-    title: 'Dentist',
-    subtitle: 'Clinical tools & own patients',
-    activeBg: '#E1FFF9',
-    activeBorder: '#10AA9D',
-    activeText: '#10AA9D',
-  },
-  {
-    id: 'Dental Assistant',
-    title: 'Assistant',
-    subtitle: 'Queue & task management',
-    activeBg: '#F8FDE9',
-    activeBorder: '#918658',
-    activeText: '#918658',
-  },
-];
-
-const ADD_ROLE_OPTIONS = [
-  {
-    id: 'Dentist',
-    title: 'Dentist',
-    subtitle: 'Clinical tools & own patients',
-    activeBg: '#E1FFF9',
-    activeBorder: '#10AA9D',
-    activeText: '#10AA9D',
-  },
-  {
-    id: 'Dental Assistant',
-    title: 'Dental Assistant',
-    subtitle: 'Queue & chairside tasks',
-    activeBg: '#F8FDE9',
-    activeBorder: '#918658',
-    activeText: '#918658',
-  },
-  {
-    id: 'Admin',
-    title: 'Admin',
-    subtitle: 'Manage clinic operations',
-    activeBg: '#E5C7FF',
-    activeBorder: '#80388E',
-    activeText: '#80388E',
-  },
-  {
-    id: 'Admin (restricted)',
-    title: 'Admin (restricted)',
-    subtitle: 'Reception & booking only',
-    activeBg: '#FDE3E7',
-    activeBorder: '#C01570',
-    activeText: '#C01570',
-  },
-];
-
-const mapRoleToModalSelection = (role = '') => {
+function normalizeRoleLabel(role = '') {
   const r = String(role).toLowerCase();
-  if (r.includes('owner')) return 'Clinic Owner';
-  if (r.includes('admin') || r.includes('restricted')) return 'Admin';
+  if (r.includes('owner')) return 'Owner/Administrator';
   if (r.includes('dentist') || r.includes('doctor')) return 'Dentist';
   if (r.includes('assistant') || r === 'staff') return 'Dental Assistant';
-  return 'Clinic Owner';
-};
+  if (r.includes('admin')) return 'Admin';
+  return 'Admin';
+}
 
-export default function StaffUsers({ clinicId, user, onUserUpdate }) {
+export default function StaffUsers({ user, onUserUpdate }) {
   const { showToast } = useNotifications();
 
-  // Staff users state
   const [staffList, setStaffList] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [roleFilter, setRoleFilter] = useState('all'); // 'all' | 'admin' | 'dentist' | 'assistant'
 
-  // Add Staff Modal states
+  // Selected User Slide-over Drawer (Figma 1600:21395 / 1600:21960)
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false);
+  const [isUpdatingMember, setIsUpdatingMember] = useState(false);
+  const [memberToRemove, setMemberToRemove] = useState(null);
+  const [isDeletingMember, setIsDeletingMember] = useState(false);
+
+  // Robust current user resolution (prop or localStorage fallback)
+  const activeUser = useMemo(() => {
+    if (user && (user.role || user.role_display)) return user;
+    try {
+      const saved = localStorage.getItem('user');
+      return saved ? JSON.parse(saved) : user;
+    } catch {
+      return user;
+    }
+  }, [user]);
+
+  // True only if current logged-in user is a verified Clinic Owner
+  const isOwnerUser = useMemo(() => {
+    const rawRole = String(activeUser?.role || activeUser?.role_display || '').toLowerCase().trim();
+    return rawRole === 'owner' || rawRole === 'clinic owner' || (rawRole.includes('owner') && !rawRole.includes('staff'));
+  }, [activeUser]);
+
+  // For non-owners (Admin, Dentist, Assistant), the Owner role is completely unavailable
+  // and cannot be assigned, viewed, or selected in Add User or role edit menus
+  const availableRoleOptions = useMemo(() => {
+    if (isOwnerUser) {
+      return ROLE_OPTIONS;
+    }
+    return ROLE_OPTIONS.filter((r) => !String(r).toLowerCase().includes('owner'));
+  }, [isOwnerUser]);
+
+  // Add Clinic User Modal (Figma 1608:20646)
   const [showAddModal, setShowAddModal] = useState(false);
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
-  const [newRole, setNewRole] = useState('Dentist');
-  const [newPassword, setNewPassword] = useState('Pivodent123!');
+  const [newRole, setNewRole] = useState(isOwnerUser ? 'Admin' : 'Dental Assistant');
+  const [isAddRoleMenuOpen, setIsAddRoleMenuOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formErrors, setFormErrors] = useState({});
 
-  // Edit User Modal states (Figma node 583:30553)
-  const [editingMember, setEditingMember] = useState(null);
-  const [editName, setEditName] = useState('');
-  const [editEmail, setEditEmail] = useState('');
-  const [editRole, setEditRole] = useState('Clinic Owner');
-  const [isUpdating, setIsUpdating] = useState(false);
+  // Safely open Add User modal with appropriate initial role
+  const handleOpenAddModal = useCallback(() => {
+    setNewName('');
+    setNewEmail('');
+    setNewRole(isOwnerUser ? 'Admin' : 'Dental Assistant');
+    setIsAddRoleMenuOpen(false);
+    setFormErrors({});
+    setShowAddModal(true);
+  }, [isOwnerUser]);
 
-  // Action Menu Dropdown state (id of staff member whose menu is open)
-  const [activeMenuId, setActiveMenuId] = useState(null);
+  // Invitation Sent Confirmation Modal (Figma 1611:20904)
+  const [showInviteSuccessModal, setShowInviteSuccessModal] = useState(false);
+  const [lastInviteUrl, setLastInviteUrl] = useState(null);
 
-  // Fetch Staff List
+  const deduplicateStaff = useCallback((list) => {
+    if (!Array.isArray(list)) return [];
+    const seenEmails = new Set();
+    const seenIds = new Set();
+    return list.filter((member) => {
+      const emailKey = String(member.email || '').trim().toLowerCase();
+      if (member.id && seenIds.has(member.id)) return false;
+      if (emailKey && seenEmails.has(emailKey)) return false;
+      if (member.id) seenIds.add(member.id);
+      if (emailKey) seenEmails.add(emailKey);
+      return true;
+    });
+  }, []);
+
   const fetchStaffList = useCallback(async () => {
     try {
-      setIsLoading(true);
       const res = await getStaff();
       if (res && res.staff) {
-        setStaffList(res.staff);
+        setStaffList(deduplicateStaff(res.staff));
       }
     } catch (err) {
       console.error('Error loading staff:', err);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [deduplicateStaff]);
 
   useEffect(() => {
-    fetchStaffList();
-  }, [fetchStaffList]);
+    let active = true;
+    getStaff()
+      .then((res) => {
+        if (active && res && res.staff) {
+          setStaffList(deduplicateStaff(res.staff));
+        }
+      })
+      .catch((err) => {
+        console.error('Error loading staff:', err);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [deduplicateStaff]);
 
-  // Open Edit User Modal (Figma node 583:30553)
-  const openEditModal = (member) => {
-    setEditingMember(member);
-    setEditName(member.name || '');
-    setEditEmail(member.email || '');
-    setEditRole(mapRoleToModalSelection(member.role_display || member.role));
-    setActiveMenuId(null);
+  // KPI Counters
+  const counts = useMemo(() => {
+    const total = staffList.length;
+    const active = staffList.filter((m) => m.is_active !== false).length;
+    const deactivated = total - active;
+    return { total, active, deactivated };
+  }, [staffList]);
+
+  const openMemberDrawer = (member) => {
+    setSelectedMember(member);
+    setIsRoleMenuOpen(false);
   };
 
-  // Handle Save Changes in Edit User Modal
-  const handleUpdateStaff = async (e) => {
-    e.preventDefault();
-    if (!editingMember) return;
-    if (!editName.trim() || !editEmail.trim()) {
-      return showToast('Please enter both Full Name and Email.', 'warning');
+  // Change Role inside Drawer (1600:22142)
+  const handleChangeMemberRole = async (roleOption) => {
+    if (!selectedMember) return;
+    if (!isOwnerUser && String(roleOption).toLowerCase().includes('owner')) {
+      showToast('Unauthorized: The Owner role is restricted and cannot be assigned by an Admin.', 'error');
+      return;
+    }
+    if (!isOwnerUser && String(selectedMember.role_display || selectedMember.role || '').toLowerCase().includes('owner')) {
+      showToast('Unauthorized: Administrators cannot modify the Clinic Owner account.', 'error');
+      return;
     }
 
+    setIsRoleMenuOpen(false);
+    setIsUpdatingMember(true);
+
     try {
-      setIsUpdating(true);
-      try {
-        await updateStaff(editingMember.id, {
-          name: editName.trim(),
-          email: editEmail.trim().toLowerCase(),
-          role: editRole,
-        });
-      } catch (apiErr) {
-        // Gracefully fallback if editing default mock rows before DB seeding
-        console.warn('API update fallback:', apiErr);
-      }
+      await updateStaff(selectedMember.id, {
+        name: selectedMember.name,
+        email: selectedMember.email,
+        role: roleOption,
+        is_active: selectedMember.is_active !== false,
+      });
 
       setStaffList((prev) =>
-        prev.map((s) =>
-          s.id === editingMember.id
-            ? {
-                ...s,
-                name: editName.trim(),
-                email: editEmail.trim().toLowerCase(),
-                role: editRole,
-                role_display: editRole,
-              }
-            : s
+        prev.map((m) =>
+          m.id === selectedMember.id
+            ? { ...m, role: roleOption, role_display: roleOption }
+            : m
         )
+      );
+      setSelectedMember((prev) =>
+        prev ? { ...prev, role: roleOption, role_display: roleOption } : null
       );
 
       if (
         onUserUpdate &&
         user &&
-        (user.id === editingMember.id || user.email === editingMember.email)
+        (user.id === selectedMember.id || user.email === selectedMember.email)
       ) {
         onUserUpdate({
           ...user,
-          name: editName.trim(),
-          email: editEmail.trim().toLowerCase(),
-          role: editRole,
-          role_display: editRole,
+          role: roleOption,
+          role_display: roleOption,
         });
       }
 
-      showToast(`Updated ${editName.trim()} (${editRole}) successfully!`, 'success');
-      setEditingMember(null);
+      showToast(`Updated ${selectedMember.name}'s role to ${roleOption}.`, 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to update user role.', 'error');
     } finally {
-      setIsUpdating(false);
+      setIsUpdatingMember(false);
     }
   };
 
-  // Handle Add Staff Submit
-  const handleAddStaff = async (e) => {
-    e.preventDefault();
-    if (!newName.trim() || !newEmail.trim()) {
-      return showToast('Please enter both Full Name and Email Address.', 'warning');
+  // Toggle Account Active / Deactivated inside Drawer (1600:21395 <-> 1600:21960)
+  const handleToggleAccountStatus = async () => {
+    if (!selectedMember) return;
+    if (!isOwnerUser && String(selectedMember.role_display || selectedMember.role || '').toLowerCase().includes('owner')) {
+      showToast('Unauthorized: Administrators cannot deactivate the Clinic Owner account.', 'error');
+      return;
     }
+    const nextIsActive = selectedMember.is_active === false;
 
+    setIsUpdatingMember(true);
     try {
-      setIsSubmitting(true);
-      const res = await createStaff({
-        name: newName.trim(),
-        email: newEmail.trim().toLowerCase(),
-        role: newRole,
-        password: newPassword,
+      await updateStaff(selectedMember.id, {
+        name: selectedMember.name,
+        email: selectedMember.email,
+        role: selectedMember.role_display || selectedMember.role || 'Admin',
+        is_active: nextIsActive,
       });
 
-      showToast(res.message || `Staff member ${newName.trim()} added successfully!`, 'success');
+      setStaffList((prev) =>
+        prev.map((m) =>
+          m.id === selectedMember.id ? { ...m, is_active: nextIsActive } : m
+        )
+      );
+      setSelectedMember((prev) =>
+        prev ? { ...prev, is_active: nextIsActive } : null
+      );
+
+      showToast(
+        nextIsActive
+          ? `${selectedMember.name}'s account has been reactivated.`
+          : `${selectedMember.name}'s account has been deactivated.`,
+        nextIsActive ? 'success' : 'info'
+      );
+    } catch (err) {
+      showToast(err.message || 'Failed to update account access.', 'error');
+    } finally {
+      setIsUpdatingMember(false);
+    }
+  };
+
+  // Permanently Remove Staff Member after Confirmation Modal
+  const handleConfirmRemoveMember = async () => {
+    if (!memberToRemove) return;
+    const targetIsOwner = String(memberToRemove.role_display || memberToRemove.role || '').toLowerCase().includes('owner');
+    const targetIsSelf = Boolean(
+      (activeUser?.id && memberToRemove.id === activeUser?.id) ||
+      (activeUser?.email && memberToRemove.email === activeUser?.email)
+    );
+
+    if (targetIsOwner) {
+      setMemberToRemove(null);
+      return showToast('Cannot remove the primary Clinic Owner account.', 'error');
+    }
+    if (targetIsSelf) {
+      setMemberToRemove(null);
+      return showToast('You cannot remove your own account.', 'error');
+    }
+
+    setIsDeletingMember(true);
+    try {
+      await deleteStaff(memberToRemove.id);
+      setStaffList((prev) => prev.filter((m) => m.id !== memberToRemove.id));
+      if (selectedMember?.id === memberToRemove.id) {
+        setSelectedMember(null);
+        setIsRoleMenuOpen(false);
+      }
+      showToast(`${memberToRemove.name} has been removed from the clinic.`, 'success');
+      setMemberToRemove(null);
+    } catch (err) {
+      showToast(err.message || 'Failed to remove staff member.', 'error');
+    } finally {
+      setIsDeletingMember(false);
+    }
+  };
+
+  // Send Invitation Submit (1608:20646 -> 1611:20904)
+  const handleSendInvitation = async (e) => {
+    e.preventDefault();
+    setFormErrors({});
+
+    const check = validateWithSchema(staffSchema, {
+      name: newName,
+      email: newEmail,
+      role: newRole,
+    });
+    if (!check.success) {
+      setFormErrors(check.errors);
+      return showToast(Object.values(check.errors)[0] || 'Please enter valid user details.', 'warning');
+    }
+    if (!isOwnerUser && String(newRole).toLowerCase().includes('owner')) {
+      return showToast('Unauthorized: The Owner role is restricted and cannot be created by an Admin.', 'error');
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await createStaff({
+        name: check.data.name,
+        email: check.data.email.toLowerCase(),
+        role: check.data.role,
+      });
+
+      setLastInviteUrl(res?.staff?.invite_url || null);
+      setShowAddModal(false);
+      setIsAddRoleMenuOpen(false);
       setNewName('');
       setNewEmail('');
-      setNewRole('Dentist');
-      setNewPassword('Pivodent123!');
-      setShowAddModal(false);
+      setFormErrors({});
+      setNewRole(isOwnerUser ? 'Admin' : 'Dental Assistant');
+      setShowInviteSuccessModal(true);
       await fetchStaffList();
     } catch (err) {
-      showToast(err.message || 'Failed to add staff member.', 'error');
+      if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
+        setFormErrors(err.fieldErrors);
+      }
+      showToast(err.message || 'Failed to send invitation.', 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Handle Delete Staff
-  const handleDeleteStaff = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to remove ${name} from the staff directory?`)) {
-      return;
-    }
+  const isSelectedMemberOwner = useMemo(() => {
+    if (!selectedMember) return false;
+    const r = String(selectedMember.role_display || selectedMember.role || '').toLowerCase();
+    return r.includes('owner');
+  }, [selectedMember]);
 
-    try {
-      await deleteStaff(id);
-      showToast(`${name} removed successfully.`, 'success');
-      setActiveMenuId(null);
-      setStaffList((prev) => prev.filter((s) => s.id !== id));
-    } catch (err) {
-      showToast(err.message || 'Failed to remove staff member.', 'error');
-    }
-  };
+  const selectedRoleLabel = selectedMember
+    ? normalizeRoleLabel(selectedMember.role_display || selectedMember.role)
+    : (isOwnerUser ? 'Owner/Administrator' : 'Dental Assistant');
 
-  // Filtered staff list
-  const filteredStaff = useMemo(() => {
-    return staffList.filter((s) => {
-      const q = searchTerm.toLowerCase().trim();
-      const matchesQuery =
-        !q ||
-        (s.name && s.name.toLowerCase().includes(q)) ||
-        (s.email && s.email.toLowerCase().includes(q));
-
-      const matchesRole =
-        roleFilter === 'all' ||
-        (s.role && s.role.toLowerCase().includes(roleFilter.toLowerCase())) ||
-        (s.role_display && s.role_display.toLowerCase().includes(roleFilter.toLowerCase()));
-
-      return matchesQuery && matchesRole;
-    });
-  }, [staffList, searchTerm, roleFilter]);
+  const activePermissions = ROLE_PERMISSIONS[selectedRoleLabel] || ROLE_PERMISSIONS['Owner/Administrator'];
 
   return (
     <div
-      className="w-full flex-1 flex flex-col justify-start items-start gap-4 p-4 md:p-6 overflow-x-auto"
-      style={{
-        fontFamily: "'Work Sans', sans-serif",
-        background: '#F0F4F3',
-      }}
+      className="flex flex-col w-full min-h-full bg-[#f3f8f7] p-4 sm:px-[20px] sm:py-[15px] gap-[15px] overflow-x-hidden"
+      style={{ fontFamily: "'DM Sans', sans-serif" }}
     >
-      {/* ── Toolbar: Search, Role Filter, and + Add Staff Button ── */}
-      <div className="w-full flex flex-wrap justify-between items-center gap-3">
-        {/* Left: Search input */}
-        <div className="flex items-center gap-3 flex-1 min-w-65 max-w-md">
-          <div
-            className="flex items-center gap-2.5 px-3 py-1 w-full transition-all"
-            style={{
-              height: 45,
-              background: 'rgba(255, 255, 255, 0.80)',
-              boxShadow: '0px 0px 4px rgba(0, 0, 0, 0.10)',
-              borderRadius: 10,
-              border: '1px #E5E7EB solid',
-            }}
-          >
-            <MagnifyingGlass size={16} weight="bold" color="#6A7282" />
-            <input
-              type="text"
-              placeholder="Search staff name or email..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full text-xs font-medium text-slate-800 placeholder-slate-400 bg-transparent border-none outline-none"
-            />
-            {searchTerm && (
-              <button
-                onClick={() => setSearchTerm('')}
-                className="p-1 hover:bg-slate-100 rounded-full text-slate-400 cursor-pointer"
-              >
-                <X size={12} weight="bold" />
-              </button>
-            )}
+      {/* ── Top Action Row: + Add User (Figma 1563:21731) ── */}
+      <div className="flex items-center justify-end py-[5px] w-full">
+        <button
+          type="button"
+          onClick={handleOpenAddModal}
+          className="border border-[#218f8a] rounded-[10px] h-[40px] px-[15px] flex items-center gap-[8px] text-white text-[14px] font-bold leading-[20px] shadow-[0px_6px_8px_0px_rgba(36,140,135,0.18)] hover:opacity-95 transition-all cursor-pointer select-none"
+          style={{
+            backgroundImage: 'linear-gradient(161.61deg, rgb(22, 133, 128) 0%, rgb(85, 198, 194) 100%)',
+          }}
+        >
+          <img src={figmaAddUserIcon} alt="" className="size-[18px]" />
+          <span>Add User</span>
+        </button>
+      </div>
+
+      {/* ── Top 3 KPI Summary Cards (Figma 1600:21587) ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-[15px] w-full">
+        {/* Card 1: Team members */}
+        <div className="bg-white rounded-[10px] p-[15px] shadow-[0px_1px_4px_0px_rgba(33,33,33,0.03)] flex items-center gap-[15px]">
+          <img src={figmaTeamMembersIcon} alt="" className="size-[34px] shrink-0" />
+          <div className="flex flex-col">
+            <span className="text-[#7d9290] text-[14px] font-medium leading-[20px]">
+              Team members
+            </span>
+            <span className="text-[#102f2e] text-[20px] font-semibold leading-[28px]">
+              {isLoading ? '—' : counts.total}
+            </span>
           </div>
         </div>
 
-        {/* Right: Role Filter Pills & + Add Staff Button */}
-        <div className="flex items-center gap-3">
-          {/* Role Filter Selector */}
-          <div
-            className="flex items-center gap-1 p-0.5 rounded-[10px]"
-            style={{ background: '#E5EAEA' }}
-          >
-            {[
-              { id: 'all', label: 'All Roles' },
-              { id: 'dentist', label: 'Dentists' },
-              { id: 'assistant', label: 'Assistants' },
-              { id: 'admin', label: 'Admins' },
-            ].map((opt) => {
-              const isActive = roleFilter === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  onClick={() => setRoleFilter(opt.id)}
-                  className="transition-all cursor-pointer select-none px-3 py-1.5 rounded-lg text-xs font-semibold"
-                  style={
-                    isActive
-                      ? {
-                          background: '#0E3F39',
-                          color: 'white',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
-                        }
-                      : {
-                          color: '#5A7A76',
-                        }
-                  }
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+        {/* Card 2: Active accounts */}
+        <div className="bg-white rounded-[10px] p-[15px] shadow-[0px_1px_4px_0px_rgba(33,33,33,0.03)] flex items-center gap-[15px]">
+          <img src={figmaActiveAccountsIcon} alt="" className="size-[34px] shrink-0" />
+          <div className="flex flex-col">
+            <span className="text-[#7d9290] text-[14px] font-medium leading-[20px]">
+              Active accounts
+            </span>
+            <span className="text-[#102f2e] text-[20px] font-semibold leading-[28px]">
+              {isLoading ? '—' : counts.active}
+            </span>
           </div>
+        </div>
 
-          {/* + Add Staff Button */}
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F3E38] hover:bg-[#14534B] active:scale-98 text-white rounded-xl shadow-sm text-xs font-bold transition-all cursor-pointer"
-            style={{
-              height: 42,
-              borderRadius: 10,
-            }}
-          >
-            <Plus size={16} weight="bold" />
-            <span>Add Staff User</span>
-          </button>
+        {/* Card 3: Deactivated */}
+        <div className="bg-white rounded-[10px] p-[15px] shadow-[0px_1px_4px_0px_rgba(33,33,33,0.03)] flex items-center gap-[15px]">
+          <div className="bg-[#f3e0e0] rounded-[9px] size-[34px] flex items-center justify-center shrink-0">
+            <img src={figmaDeactivatedIcon} alt="" className="size-[18px]" />
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[#7d9290] text-[14px] font-medium leading-[20px]">
+              Deactivated
+            </span>
+            <span className="text-[#102f2e] text-[20px] font-semibold leading-[28px]">
+              {isLoading ? '—' : counts.deactivated}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* ── Users Table Card (Desktop / Tablet) ── */}
-      <div
-        className="hidden md:flex w-full flex-col justify-start items-start shrink-0 overflow-hidden"
-        style={{
-          minWidth: 720,
-          background: 'white',
-          borderRadius: 10,
-          boxShadow: '0px 0px 4px rgba(0, 0, 0, 0.10)',
-        }}
-      >
-        {/* Table Header Row */}
-        <div
-          className="w-full grid grid-cols-12 items-center"
-          style={{
-            height: 50,
-            background: 'white',
-            borderBottom: '1px rgba(0, 0, 0, 0.05) solid',
-          }}
-        >
-          {/* Col 1: User (4 cols) */}
-          <div className="col-span-4 px-6 flex items-center">
-            <span
-              style={{
-                color: '#6A7282',
-                fontSize: 14,
-                fontWeight: '600',
-                lineHeight: '20px',
-              }}
-            >
-              User
-            </span>
+      {/* ── Team Users Table (Figma 1600:21876) ── */}
+      <div className="w-full overflow-x-auto flex-1">
+        <div className="min-w-[780px] w-full bg-white rounded-[10px] border border-[#e7efee] shadow-[0px_3px_5px_0px_rgba(36,95,89,0.03)] overflow-hidden">
+          {/* Table Header Row */}
+          <div className="grid grid-cols-5 h-[50px] bg-[#f7faf9] border-b border-[#e7efee]">
+            {['USER', 'ROLE', 'STARTED', 'LAST SIGN IN', 'STATUS'].map((heading) => (
+              <div
+                key={heading}
+                className="flex items-center justify-center px-[15px] py-[11px]"
+              >
+                <span className="text-[#7d9290] text-[14px] font-bold leading-[20px]">
+                  {heading}
+                </span>
+              </div>
+            ))}
           </div>
 
-          {/* Col 2: Role (2 cols) */}
-          <div className="col-span-2 px-4 flex items-center justify-center">
-            <span
-              style={{
-                color: '#6A7282',
-                fontSize: 14,
-                fontWeight: '600',
-                lineHeight: '20px',
-              }}
-            >
-              Role
-            </span>
-          </div>
-
-          {/* Col 3: Last Login (3 cols) */}
-          <div className="col-span-3 px-4 flex items-center justify-center">
-            <span
-              style={{
-                color: '#6A7282',
-                fontSize: 14,
-                fontWeight: '600',
-                lineHeight: '20px',
-              }}
-            >
-              Last Login
-            </span>
-          </div>
-
-          {/* Col 4: Started (2 cols) */}
-          <div className="col-span-2 px-4 flex items-center justify-center">
-            <span
-              style={{
-                color: '#6A7282',
-                fontSize: 14,
-                fontWeight: '600',
-                lineHeight: '20px',
-              }}
-            >
-              Started
-            </span>
-          </div>
-
-          {/* Col 5: Action (1 col) */}
-          <div className="col-span-1 px-4 flex items-center justify-center">
-            <span
-              style={{
-                color: '#6A7282',
-                fontSize: 14,
-                fontWeight: '600',
-                lineHeight: '20px',
-              }}
-            >
-              Action
-            </span>
-          </div>
-        </div>
-
-        {/* Table Data Rows */}
-        <div className="w-full flex flex-col divide-y divide-slate-100">
+          {/* Table Body Rows */}
           {isLoading ? (
-            <div className="w-full py-16 flex flex-col items-center justify-center gap-2 text-slate-400">
-              <div className="w-6 h-6 rounded-full border-2 border-[#0E3F39] border-t-transparent animate-spin" />
-              <span className="text-xs">Loading staff directory...</span>
+            <div className="py-16 text-center text-[#7d9290] text-[13px]">
+              Loading team members...
             </div>
-          ) : filteredStaff.length === 0 ? (
-            <div className="w-full py-16 text-center text-slate-400 text-xs">
-              No staff members found matching your search.
+          ) : staffList.length === 0 ? (
+            <div className="py-16 text-center text-[#315451] text-[14px]">
+              No team members found.
             </div>
           ) : (
-            filteredStaff.map((member) => {
-              const roleStyle = getRoleBadgeStyle(member.role_display || member.role);
-              const initials = getInitials(member.name);
-              const isMenuOpen = activeMenuId === member.id;
+            <div className="divide-y divide-[#e7efee]">
+              {staffList.map((member) => {
+                const initials = getInitials(member.name);
+                const isActive = member.is_active !== false;
+                const roleText = member.role_display || member.role || 'Staff';
 
-              return (
-                <div
-                  key={member.id}
-                  className="w-full grid grid-cols-12 items-center hover:bg-slate-50/70 transition-colors relative"
-                  style={{
-                    height: 72,
-                    borderBottom: '1px rgba(0, 0, 0, 0.05) solid',
-                  }}
-                >
-                  {/* Col 1: User Avatar + Name/Email */}
-                  <div className="col-span-4 px-6 flex items-center gap-3">
-                    <div
-                      className="shrink-0 flex items-center justify-center"
-                      style={{
-                        width: 32,
-                        height: 32,
-                        background: '#0F3E38',
-                        borderRadius: '50%',
-                      }}
-                    >
-                      <span
-                        style={{
-                          color: 'white',
-                          fontSize: 12,
-                          fontWeight: '700',
-                          lineHeight: '16px',
-                        }}
-                      >
-                        {initials}
-                      </span>
-                    </div>
-                    <div className="flex flex-col min-w-0">
-                      <span
-                        className="truncate"
-                        style={{
-                          color: '#1E2939',
-                          fontSize: 14,
-                          fontWeight: '500',
-                          lineHeight: '20px',
-                        }}
-                      >
-                        {member.name}
-                      </span>
-                      <span
-                        className="truncate"
-                        style={{
-                          color: '#99A1AF',
-                          fontSize: 12,
-                          fontWeight: '400',
-                          lineHeight: '16px',
-                        }}
-                      >
-                        {member.email}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Col 2: Role Badge */}
-                  <div className="col-span-2 px-4 flex items-center justify-center">
-                    <div
-                      className="flex items-center justify-center px-2.5 py-0.5 rounded-full select-none"
-                      style={{
-                        background: roleStyle.bg,
-                      }}
-                    >
-                      <span
-                        style={{
-                          color: roleStyle.color,
-                          fontSize: 12,
-                          fontWeight: '500',
-                          lineHeight: '16px',
-                        }}
-                      >
-                        {roleStyle.label}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Col 3: Last Login */}
-                  <div className="col-span-3 px-4 flex items-center justify-center">
-                    <span
-                      style={{
-                        color: '#99A1AF',
-                        fontSize: 12,
-                        fontWeight: '500',
-                        lineHeight: '16px',
-                      }}
-                    >
-                      {member.last_login || 'Jul 19, 2026 10:30 AM'}
-                    </span>
-                  </div>
-
-                  {/* Col 4: Started */}
-                  <div className="col-span-2 px-4 flex items-center justify-center">
-                    <span
-                      style={{
-                        color: '#99A1AF',
-                        fontSize: 12,
-                        fontWeight: '500',
-                        lineHeight: '16px',
-                      }}
-                    >
-                      {member.started || 'Jan 10, 2023'}
-                    </span>
-                  </div>
-
-                  {/* Col 5: Action Button & Popup Menu */}
-                  <div className="col-span-1 px-4 flex items-center justify-center relative">
-                    <button
-                      onClick={() => setActiveMenuId(isMenuOpen ? null : member.id)}
-                      className="w-6.25 h-6.25 flex items-center justify-center rounded-[10px] hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
-                      title="Manage user options"
-                    >
-                      <DotsThreeVertical size={16} weight="bold" />
-                    </button>
-
-                    {/* Dropdown Options */}
-                    {isMenuOpen && (
-                      <div className="absolute right-6 top-10 z-30 w-40 bg-white rounded-xl shadow-xl border border-slate-200 py-1 animate-in fade-in zoom-in-95 duration-100">
-                        <button
-                          onClick={() => openEditModal(member)}
-                          className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                        >
-                          <User size={14} />
-                          <span>Edit User / Role</span>
-                        </button>
-                        <button
-                          onClick={() => handleDeleteStaff(member.id, member.name)}
-                          className="w-full px-3 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
-                        >
-                          <Trash size={14} />
-                          <span>Remove Staff</span>
-                        </button>
+                return (
+                  <div
+                    key={member.id}
+                    onClick={() => openMemberDrawer(member)}
+                    className="grid grid-cols-5 items-center py-[6px] min-h-[64px] bg-white hover:bg-[#f8fbfa] transition-colors cursor-pointer select-none"
+                  >
+                    {/* Col 1: USER */}
+                    <div className="flex items-center justify-center px-[12px] py-[5px] min-w-0">
+                      <div className="flex items-center gap-[10px] w-[195px] max-w-full">
+                        <div className="bg-[#f2fffb] border border-[#c8e5d2] rounded-[9px] size-[38px] flex items-center justify-center shrink-0">
+                          <span className="text-[#3f6562] text-[10px] font-bold leading-[16px]">
+                            {initials}
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-start min-w-0">
+                          <span className="text-[#102f2e] text-[14px] font-normal leading-[20px] truncate max-w-full">
+                            {member.name}
+                          </span>
+                          <span className="text-[#315451] text-[10px] font-bold leading-[16px] truncate max-w-full">
+                            {member.email}
+                          </span>
+                        </div>
                       </div>
-                    )}
+                    </div>
+
+                    {/* Col 2: ROLE */}
+                    <div className="flex items-center justify-center px-[10px] gap-1.5">
+                      <span className="text-[#315451] text-[14px] font-normal leading-[20px] whitespace-nowrap">
+                        {roleText}
+                      </span>
+                      {String(member.role || member.role_display).toLowerCase().includes('owner') && (
+                        <span className="bg-[#eef8f7] border border-[#b2dcd7] text-[#1a8a7a] text-[10px] font-bold px-[6px] py-[1px] rounded-full uppercase tracking-wider">
+                          Owner
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Col 3: STARTED */}
+                    <div className="flex items-center justify-center px-[10px]">
+                      <span className="text-[#315451] text-[14px] font-normal leading-[20px] whitespace-nowrap">
+                        {member.started || '15 Jan 2024'}
+                      </span>
+                    </div>
+
+                    {/* Col 4: LAST SIGN IN */}
+                    <div className="flex items-center justify-center px-[10px]">
+                      <span className="text-[#315451] text-[14px] font-normal leading-[20px] whitespace-nowrap">
+                        {member.last_login || '—'}
+                      </span>
+                    </div>
+
+                    {/* Col 5: STATUS */}
+                    <div className="flex items-center justify-center px-[10px]">
+                      {isActive ? (
+                        <span className="bg-[#17db77] text-[#e3ffe6] text-[12px] font-medium leading-[16px] px-[10px] py-[2px] rounded-[30px] whitespace-nowrap">
+                          Active
+                        </span>
+                      ) : (
+                        <span className="bg-[#fff7f6] border border-[#f1d0cd] text-[#bd534d] text-[12px] font-medium leading-[16px] px-[10px] py-[2px] rounded-[30px] whitespace-nowrap">
+                          Deactivated
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>
       </div>
 
-      {/* ── Mobile Staff Cards View (< 768px) ── */}
-      <div className="block md:hidden w-full space-y-3">
-        {filteredStaff.length === 0 ? (
-          <div className="w-full py-12 px-4 bg-white rounded-xl text-center border border-slate-200">
-            <p className="text-sm font-semibold text-slate-800">No staff members found</p>
-            <p className="text-xs text-slate-400 mt-1">Try adjusting your search or role filters.</p>
-          </div>
-        ) : (
-          filteredStaff.map((member) => {
-            const roleStyle = getRoleBadgeStyle(member.role_display || member.role);
-            return (
-              <div
-                key={member.id}
-                className="w-full bg-white rounded-xl p-4 border border-slate-200 shadow-2xs flex flex-col gap-3"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
-                      style={{
-                        background: '#0E3F39',
-                        color: '#FFFFFF',
-                      }}
-                    >
-                      {getInitials(member.name)}
-                    </div>
-                    <div className="min-w-0">
-                      <h4 className="text-sm font-bold text-slate-900 truncate">
-                        {member.name}
-                      </h4>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">
-                        {member.email}
-                      </p>
-                    </div>
-                  </div>
-
-                  <span
-                    className="px-2.5 py-0.5 text-[10px] font-bold rounded-full uppercase shrink-0"
-                    style={{ background: roleStyle.bg, color: roleStyle.color }}
-                  >
-                    {roleStyle.label}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-slate-100">
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-semibold">Started</span>
-                    <span className="text-slate-800 font-medium truncate block">{member.started || 'Jan 10, 2023'}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-semibold">Last Login</span>
-                    <span className="text-slate-800 font-medium truncate block">{member.last_login || 'Jul 19, 2026'}</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                  <button
-                    onClick={() => openEditModal(member)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-[#0E3F39] bg-slate-100 hover:bg-slate-200 transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <User size={14} />
-                    <span>Edit Role</span>
-                  </button>
-                  <button
-                    onClick={() => handleDeleteStaff(member.id, member.name)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash size={14} />
-                    <span>Remove</span>
-                  </button>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* ── FIGMA EDIT USER MODAL (Node 583:30553) ── */}
-      {editingMember && (
+      {/* ══════════════════════════════════════════════════════════════════════
+          USER INFORMATION DRAWER (Figma 1600:21395 / 1600:21960 / 1600:22142)
+      ══════════════════════════════════════════════════════════════════════ */}
+      {selectedMember && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150"
-          style={{ background: 'rgba(0, 0, 0, 0.45)' }}
-          onClick={() => setEditingMember(null)}
+          className="fixed inset-0 z-50 bg-black/25 backdrop-blur-[1.5px] flex justify-end"
+          onClick={() => {
+            setSelectedMember(null);
+            setIsRoleMenuOpen(false);
+          }}
         >
           <div
-            className="bg-white flex flex-col items-start w-full overflow-hidden"
-            style={{
-              maxWidth: 448,
-              borderRadius: 16,
-              boxShadow: '0px 25px 25px rgba(0, 0, 0, 0.25)',
-            }}
+            className="bg-[#f7faf9] w-full max-w-[470px] h-full shadow-[-15px_0px_45px_0px_rgba(23,59,56,0.19)] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header (node 583:30556) */}
-            <div
-              className="w-full flex items-center justify-between"
-              style={{
-                paddingLeft: 24,
-                paddingRight: 24,
-                paddingTop: 16,
-                paddingBottom: 17.33,
-                borderBottom: '1.33px solid #F3F4F6',
-              }}
-            >
-              <h2
-                style={{
-                  color: '#0F3E38',
-                  fontSize: 20,
-                  fontFamily: "'Work Sans', sans-serif",
-                  fontWeight: '600',
-                  lineHeight: '30px',
-                }}
-              >
-                Edit User
-              </h2>
+            {/* Header */}
+            <div className="bg-white border-b border-[#e2ecea] p-[22px] flex items-start justify-between shrink-0">
+              <div className="flex flex-col">
+                <span className="text-[#1a8a7a] text-[9px] font-bold tracking-[1.17px] uppercase leading-[13.5px]">
+                  TEAM MEMBER
+                </span>
+                <h2 className="text-[#143c3b] text-[18px] font-semibold leading-[28px] pt-[5px]">
+                  User information
+                </h2>
+              </div>
               <button
                 type="button"
-                onClick={() => setEditingMember(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
+                onClick={() => {
+                  setSelectedMember(null);
+                  setIsRoleMenuOpen(false);
+                }}
+                className="text-[#7d9290] hover:text-[#102f2e] text-[32px] leading-[32px] cursor-pointer"
+                aria-label="Close"
               >
-                <X size={18} weight="bold" />
+                ×
               </button>
             </div>
 
-            {/* Form Body (node 583:30563) */}
-            <form onSubmit={handleUpdateStaff} className="w-full flex flex-col">
-              <div
-                className="w-full flex flex-col items-start"
-                style={{ paddingLeft: 24, paddingRight: 24, paddingTop: 20, paddingBottom: 20 }}
-              >
-                {/* Full Name * */}
-                <div className="w-full flex flex-col items-start">
-                  <label
-                    style={{
-                      color: '#6A7282',
-                      fontSize: 12,
-                      fontWeight: '500',
-                      lineHeight: '16px',
-                      paddingBottom: 4,
-                    }}
-                  >
-                    Full Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="w-full focus:outline-none focus:border-[#0F3E38] transition-colors"
-                    style={{
-                      height: 38.67,
-                      borderRadius: 10,
-                      border: '1.33px solid #E5E7EB',
-                      paddingLeft: 13.33,
-                      paddingRight: 13.33,
-                      color: '#1E2939',
-                      fontSize: 14,
-                      fontWeight: '400',
-                      lineHeight: '20px',
-                    }}
-                  />
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto flex flex-col">
+              {/* Profile Snapshot */}
+              <div className="bg-white border-b border-[#e2ecea] p-[23px] flex flex-col items-center">
+                <div className="bg-[#f2fffb] border border-[#c8e5d2] rounded-full size-[62px] flex items-center justify-center shrink-0">
+                  <span className="text-[#3f6562] text-[16px] font-bold leading-[24px]">
+                    {getInitials(selectedMember.name)}
+                  </span>
+                </div>
+                <h3 className="text-[#294e4b] text-[14px] font-medium leading-[20px] pt-[10px]">
+                  {selectedMember.name}
+                </h3>
+                <p className="text-[#859996] text-[12px] font-normal leading-[16px] pt-[4px] pb-[8px]">
+                  {selectedMember.email}
+                </p>
+                <div className="py-[4px]">
+                  {selectedMember.is_active !== false ? (
+                    <span className="bg-[#17db77] text-[#e3ffe6] text-[12px] font-medium leading-[16px] px-[10px] py-[2px] rounded-[30px]">
+                      Active
+                    </span>
+                  ) : (
+                    <span className="bg-[#fff7f6] border border-[#f1d0cd] text-[#bd534d] text-[12px] font-medium leading-[16px] px-[10px] py-[2px] rounded-[30px]">
+                      Deactivated
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Account Details & Role Cards */}
+              <div className="p-[12px] flex flex-col gap-[10px]">
+                {/* Account Details Card */}
+                <div className="bg-white border border-[#dfeae8] rounded-[12px] p-[17px] flex flex-col">
+                  <h4 className="text-[#315451] text-[14px] font-medium leading-[20px]">
+                    Account details
+                  </h4>
+                  <div className="grid grid-cols-2 gap-x-[24px] gap-y-[16px] pt-[15px] pb-[5px]">
+                    <div>
+                      <span className="text-[#7d9290] text-[12px] font-medium leading-[16px] block">
+                        User ID
+                      </span>
+                      <p className="text-[#3f6562] text-[14px] font-semibold leading-[20px] pt-[5px]">
+                        USR-{String(selectedMember.id).padStart(3, '0')}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#7d9290] text-[12px] font-medium leading-[16px] block">
+                        Started
+                      </span>
+                      <p className="text-[#3f6562] text-[14px] font-semibold leading-[20px] pt-[5px]">
+                        {selectedMember.started || '15 Jan 2024'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#7d9290] text-[12px] font-medium leading-[16px] block">
+                        Last login
+                      </span>
+                      <p className="text-[#3f6562] text-[14px] font-semibold leading-[20px] pt-[5px]">
+                        {selectedMember.last_login || '—'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#7d9290] text-[12px] font-medium leading-[16px] block">
+                        Phone
+                      </span>
+                      <p className="text-[#3f6562] text-[14px] font-semibold leading-[20px] pt-[5px]">
+                        {selectedMember.phone || '+63 917 000 0001'}
+                      </p>
+                    </div>
+                  </div>
+                  {selectedMember.invite_pending && selectedMember.invite_url && (
+                    <div className="pt-[14px] border-t border-[#edf3f2] mt-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(selectedMember.invite_url);
+                          showToast('Invitation link copied to clipboard!', 'success');
+                        }}
+                        className="w-full py-[8px] px-[12px] rounded-[8px] bg-[#eef8f7] border border-[#cde2df] text-[#1a8a7a] text-[12px] font-semibold hover:bg-[#e0f2f0] transition-colors cursor-pointer"
+                      >
+                        Copy Pending Invitation Link
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {/* Email * */}
-                <div className="w-full flex flex-col items-start" style={{ paddingTop: 16 }}>
-                  <label
-                    style={{
-                      color: '#6A7282',
-                      fontSize: 12,
-                      fontWeight: '500',
-                      lineHeight: '16px',
-                      paddingBottom: 4,
-                    }}
-                  >
-                    Email *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    className="w-full focus:outline-none focus:border-[#0F3E38] transition-colors"
-                    style={{
-                      height: 38.67,
-                      borderRadius: 10,
-                      border: '1.33px solid #E5E7EB',
-                      paddingLeft: 13.33,
-                      paddingRight: 13.33,
-                      color: '#7D9290',
-                      fontSize: 14,
-                      fontWeight: '400',
-                      lineHeight: '20px',
-                    }}
-                  />
-                </div>
+                {/* Role & Permissions Card */}
+                <div className="bg-white border border-[#dfeae8] rounded-[12px] p-[17px] flex flex-col relative">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-[#315451] text-[14px] font-medium leading-[20px]">
+                      Role & permissions
+                    </h4>
+                    {isSelectedMemberOwner && (
+                      <span className="bg-[#eef8f7] border border-[#b2dcd7] text-[#1a8a7a] text-[10px] font-bold px-[7px] py-[2px] rounded-full uppercase tracking-wider">
+                        Primary Owner
+                      </span>
+                    )}
+                  </div>
 
-                {/* Role Assignment (node 583:30575) */}
-                <div className="w-full flex flex-col items-start" style={{ paddingTop: 16 }}>
-                  <label
-                    style={{
-                      color: '#B5C5B9',
-                      fontSize: 12,
-                      fontWeight: '500',
-                      lineHeight: '16px',
-                    }}
-                  >
-                    Role Assignment
-                  </label>
-                  <div
-                    className="w-full grid grid-cols-2 gap-2"
-                    style={{ paddingTop: 6 }}
-                  >
-                    {FIGMA_ROLE_OPTIONS.map((opt) => {
-                      const isSelected = editRole === opt.id;
+                  {!isOwnerUser && isSelectedMemberOwner && (
+                    <div className="mt-[10px] bg-[#fff9ea] border border-[#fde199] rounded-[8px] p-[10px] flex items-start gap-[8px]">
+                      <span className="text-[14px] leading-none select-none">🔒</span>
+                      <p className="text-[#7a5405] text-[11px] leading-[15px]">
+                        <strong>Primary Owner Account:</strong> Only the Clinic Owner can modify or reassign ownership. The Owner role is protected and unavailable to administrators.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="pt-[9px] flex flex-col gap-[6px] relative">
+                    <span className="text-[#7d9290] text-[12px] font-normal leading-[16px]">
+                      Clinic role
+                    </span>
+                    {(() => {
+                      const canModifyMember = isOwnerUser || !isSelectedMemberOwner;
                       return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setEditRole(opt.id)}
-                          className="w-full flex flex-col items-start justify-center text-left transition-all cursor-pointer"
-                          style={{
-                            minHeight: 56.67,
-                            borderRadius: 10,
-                            paddingLeft: 13.33,
-                            paddingRight: 13.33,
-                            paddingTop: 11.33,
-                            paddingBottom: 11.33,
-                            background: isSelected ? opt.activeBg : '#FFFFFF',
-                            border: `1.33px solid ${isSelected ? opt.activeBorder : '#E5E7EB'}`,
-                          }}
-                        >
-                          <span
-                            style={{
-                              color: isSelected ? opt.activeText : '#7D9290',
-                              fontSize: 12,
-                              fontWeight: '600',
-                              lineHeight: '16px',
+                        <>
+                          <button
+                            type="button"
+                            disabled={isUpdatingMember || !canModifyMember}
+                            onClick={() => {
+                              if (canModifyMember) setIsRoleMenuOpen((prev) => !prev);
                             }}
+                            className={`bg-[#fbfdfd] border border-[#dbe8e6] min-h-[39px] px-[12px] rounded-[9px] flex items-center justify-between w-full ${!canModifyMember ? 'opacity-70 cursor-not-allowed bg-[#f6f9f8]' : 'cursor-pointer'}`}
+                            title={!canModifyMember ? 'Only Clinic Owners can modify an Owner account.' : ''}
                           >
-                            {opt.title}
-                          </span>
-                          <span
-                            style={{
-                              color: isSelected ? opt.activeText : '#7D9290',
-                              fontSize: 12,
-                              fontWeight: '500',
-                              lineHeight: '16px',
-                              opacity: 0.7,
-                              paddingTop: 2,
-                            }}
-                          >
-                            {opt.subtitle}
-                          </span>
-                        </button>
+                            <span className="text-[#315451] text-[12px] font-semibold">
+                              {selectedRoleLabel}
+                            </span>
+                            {canModifyMember && <img src={figmaChevronDownRole} alt="" className="w-[10px] h-[6px]" />}
+                          </button>
+                          {!canModifyMember && (
+                            <span className="text-[#7d9290] text-[10px] italic">
+                              Only the Clinic Owner can modify an Owner account.
+                            </span>
+                          )}
+                        </>
                       );
-                    })}
+                    })()}
+
+                    {/* Role Dropdown Menu (Figma 1600:22142) */}
+                    {isRoleMenuOpen && (
+                      <div className="absolute left-0 right-0 top-[72px] z-30 bg-white rounded-[5px] shadow-[0px_0px_2px_0px_rgba(0,0,0,0.25)] overflow-hidden py-1">
+                        {availableRoleOptions.map((roleOpt) => (
+                          <button
+                            key={roleOpt}
+                            type="button"
+                            onClick={() => handleChangeMemberRole(roleOpt)}
+                            className={`w-full text-left px-[16px] py-[10px] text-[12px] font-medium leading-[16px] hover:bg-[#f2f8f7] transition-colors cursor-pointer ${
+                              selectedRoleLabel === roleOpt
+                                ? 'text-[#1a8a7a] bg-[#eef8f7]'
+                                : 'text-[#1e2939]'
+                            }`}
+                          >
+                            {roleOpt}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
+
+                {/* Role Permissions Summary Box (Figma 1600:21471) */}
+                <div className="bg-[#f2f8f7] rounded-[9px] p-[12px] shadow-[0px_1px_2px_rgba(158,154,154,0.25)] flex flex-col gap-[8px]">
+                  {activePermissions.map((perm) => (
+                    <div key={perm} className="flex items-center gap-[7px]">
+                      <img src={figmaPermCheck} alt="" className="size-[12px] shrink-0" />
+                      <span className="text-[#64807d] text-[11px] font-normal leading-[14px]">
+                        {perm}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer (1600:21395 Active vs 1600:21960 Deactivated) */}
+            <div className="bg-white border-t border-[#e2ecea] px-[20px] py-[17px] flex items-center justify-between gap-4 shrink-0">
+              <div className="flex flex-col">
+                <span className="text-[#315451] text-[14px] font-bold leading-[20px]">
+                  Account access
+                </span>
+                <span className="text-[#8a9c99] text-[12px] font-normal leading-[16px] pt-[3px]">
+                  {selectedMember.is_active !== false
+                    ? 'This user can currently sign in.'
+                    : 'Account sign-in is disabled.'}
+                </span>
               </div>
 
-              {/* Footer Buttons (node 583:30613) */}
-              <div
-                className="w-full flex items-center justify-end gap-2"
-                style={{
-                  height: 72,
-                  paddingLeft: 24,
-                  paddingRight: 24,
-                  paddingTop: 17.33,
-                  paddingBottom: 16,
-                  borderTop: '1.33px solid #F3F4F6',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setEditingMember(null)}
-                  className="flex-1 flex items-center justify-center transition-colors hover:bg-slate-50 cursor-pointer"
-                  style={{
-                    height: 40,
-                    background: '#FFFFFF',
-                    border: '1px solid rgba(0, 0, 0, 0.05)',
-                    boxShadow: '0px 0px 2px rgba(0, 0, 0, 0.10)',
-                    borderRadius: 10,
-                    color: '#DA0F00',
-                    fontSize: 14,
-                    fontWeight: '700',
-                    lineHeight: '20px',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUpdating}
-                  className="flex-1 flex items-center justify-center transition-colors hover:bg-[#14534B] cursor-pointer disabled:opacity-60"
-                  style={{
-                    height: 40,
-                    background: '#0F3E38',
-                    borderRadius: 10,
-                    color: '#FFFFFF',
-                    fontSize: 14,
-                    fontWeight: '700',
-                    lineHeight: '20px',
-                  }}
-                >
-                  {isUpdating ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
+              {(() => {
+                const canModifyMember = isOwnerUser || !isSelectedMemberOwner;
+                const isSelf = Boolean(
+                  (activeUser?.id && selectedMember.id === activeUser?.id) ||
+                  (activeUser?.email && selectedMember.email === activeUser?.email)
+                );
+                const disabledStatusToggle = isUpdatingMember || isDeletingMember || !canModifyMember || isSelf;
+                const disabledRemove = isUpdatingMember || isDeletingMember || isSelectedMemberOwner || isSelf;
+                const toggleTooltip = !canModifyMember
+                  ? 'Only Clinic Owners can modify an Owner account.'
+                  : isSelf
+                  ? 'You cannot deactivate your own account.'
+                  : '';
+                const removeTooltip = isSelectedMemberOwner
+                  ? 'The primary Clinic Owner cannot be removed.'
+                  : isSelf
+                  ? 'You cannot remove your own account.'
+                  : 'Permanently remove user';
+
+                return (
+                  <div className="flex items-center gap-[8px] shrink-0">
+                    <button
+                      type="button"
+                      disabled={disabledRemove}
+                      onClick={() => setMemberToRemove(selectedMember)}
+                      title={removeTooltip}
+                      className="bg-[#fff7f6] border border-[#f1d0cd] rounded-[10px] h-[40px] px-[13px] text-[#bd534d] text-[13px] font-bold leading-[20px] hover:bg-[#fde9e7] transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Remove
+                    </button>
+
+                    {selectedMember.is_active !== false ? (
+                      <button
+                        type="button"
+                        disabled={disabledStatusToggle}
+                        onClick={handleToggleAccountStatus}
+                        title={toggleTooltip}
+                        className="bg-white border border-[#d6e6e4] rounded-[10px] h-[40px] px-[15px] text-[#3f6562] text-[14px] font-bold leading-[20px] hover:bg-[#fff7f6] hover:border-[#f1d0cd] hover:text-[#bd534d] transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Deactivate account
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={disabledStatusToggle}
+                        onClick={handleToggleAccountStatus}
+                        title={toggleTooltip || 'Click to reactivate account'}
+                        className="bg-[#fff7f6] border border-[#f1d0cd] rounded-[9px] min-h-[36px] px-[14px] text-[#bd534d] text-[14px] font-semibold leading-[20px] hover:bg-[#ddf4e7] hover:border-[#1a8a7a] hover:text-[#1a8a7a] transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Deactivated
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         </div>
       )}
 
-      {/* ── ADD STAFF MODAL (Matching Figma UserModal node 583:30553) ── */}
+      {/* ══════════════════════════════════════════════════════════════════════
+          ADD CLINIC USER MODAL (Figma 1608:20646 + 1609:20824)
+      ══════════════════════════════════════════════════════════════════════ */}
       {showAddModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150"
-          style={{ background: 'rgba(0, 0, 0, 0.40)', backdropFilter: 'blur(4px)' }}
-          onClick={() => setShowAddModal(false)}
+          className="fixed inset-0 z-50 backdrop-blur-[3.5px] bg-[rgba(54,73,70,0.5)] flex items-center justify-center p-4"
+          onClick={() => {
+            setShowAddModal(false);
+            setIsAddRoleMenuOpen(false);
+          }}
         >
           <div
-            className="bg-white flex flex-col items-start w-full overflow-hidden"
-            style={{
-              maxWidth: 448,
-              borderRadius: 16,
-              boxShadow: '0px 25px 25px rgba(0, 0, 0, 0.25)',
-            }}
+            className="bg-white border border-[#dfeae8] rounded-[14px] p-[28px] w-full max-w-[493px] shadow-[0px_22px_60px_0px_rgba(23,61,57,0.25)] relative flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header */}
-            <div
-              className="w-full flex items-center justify-between"
-              style={{
-                paddingLeft: 24,
-                paddingRight: 24,
-                paddingTop: 16,
-                paddingBottom: 17.33,
-                borderBottom: '1.33px solid #F3F4F6',
+            {/* Close Button */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddModal(false);
+                setIsAddRoleMenuOpen(false);
               }}
+              className="absolute right-[18px] top-[14px] text-[#839896] hover:text-[#102f2e] text-[30px] leading-[30px] cursor-pointer"
+              aria-label="Close"
             >
-              <div>
-                <h2
-                  style={{
-                    color: '#0F3E38',
-                    fontSize: 20,
-                    fontFamily: "'Work Sans', sans-serif",
-                    fontWeight: '600',
-                    lineHeight: '28px',
-                  }}
-                >
-                  Add Staff User
-                </h2>
-                <p
-                  style={{
-                    color: '#7D9290',
-                    fontSize: 12,
-                    fontFamily: "'Work Sans', sans-serif",
-                    fontWeight: '400',
-                    marginTop: 2,
-                  }}
-                >
-                  Send an invitation to join your clinic team
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <X size={18} weight="bold" />
-              </button>
-            </div>
+              ×
+            </button>
 
-            {/* Form Body */}
-            <form onSubmit={handleAddStaff} className="w-full flex flex-col">
-              <div
-                className="w-full flex flex-col items-start"
-                style={{ paddingLeft: 24, paddingRight: 24, paddingTop: 20, paddingBottom: 20 }}
-              >
-                {/* Full Name * */}
-                <div className="w-full flex flex-col items-start">
-                  <label
-                    style={{
-                      color: '#6A7282',
-                      fontSize: 12,
-                      fontWeight: '500',
-                      lineHeight: '16px',
-                      paddingBottom: 4,
-                    }}
-                  >
-                    Full Name *
+            {/* Title */}
+            <span className="text-[#1a8a7a] text-[9px] font-bold tracking-[1.17px] uppercase leading-[13.5px]">
+              NEW TEAM MEMBER
+            </span>
+            <h2 className="text-[#102f2e] text-[18px] font-semibold leading-[28px] pt-[6px]">
+              Add clinic user
+            </h2>
+
+            <form onSubmit={handleSendInvitation} noValidate className="flex flex-col pt-[20px]">
+              {/* Full name & Email address */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-[14px]">
+                <div className="flex flex-col gap-[6px]">
+                  <label className="text-[#7d9290] text-[10px] font-normal leading-[16px]">
+                    Full name
                   </label>
                   <input
                     type="text"
-                    required
-                    placeholder="e.g. Dr. Alex Morgan"
+                    maxLength={150}
                     value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    className="w-full focus:outline-none focus:border-[#0F3E38] transition-colors"
-                    style={{
-                      height: 38.67,
-                      borderRadius: 10,
-                      border: '1.33px solid #E5E7EB',
-                      paddingLeft: 13.33,
-                      paddingRight: 13.33,
-                      color: '#1E2939',
-                      fontSize: 14,
-                      fontWeight: '400',
-                      lineHeight: '20px',
+                    onChange={(e) => {
+                      setNewName(e.target.value);
+                      if (formErrors.name) setFormErrors((p) => ({ ...p, name: '' }));
                     }}
+                    placeholder="e.g. Dr. Maria Santos"
+                    className={`bg-[#fbfdfd] border min-h-[39px] px-[12px] rounded-[9px] text-[12px] text-[#102f2e] placeholder-[#9aabaa] focus:outline-none focus:border-[#1a8a7a] ${
+                      formErrors.name ? 'border-rose-400' : 'border-[#dbe8e6]'
+                    }`}
+                    required
                   />
+                  {formErrors.name && (
+                    <p className="text-[11px] text-rose-600 font-medium">{formErrors.name}</p>
+                  )}
                 </div>
 
-                {/* Email Address * */}
-                <div className="w-full flex flex-col items-start" style={{ paddingTop: 16 }}>
-                  <label
-                    style={{
-                      color: '#6A7282',
-                      fontSize: 12,
-                      fontWeight: '500',
-                      lineHeight: '16px',
-                      paddingBottom: 4,
-                    }}
-                  >
-                    Email Address *
+                <div className="flex flex-col gap-[6px]">
+                  <label className="text-[#7d9290] text-[10px] font-normal leading-[16px]">
+                    Email address
                   </label>
                   <input
                     type="email"
-                    required
-                    placeholder="e.g. morgan@pivodent.com"
+                    maxLength={255}
                     value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    className="w-full focus:outline-none focus:border-[#0F3E38] transition-colors"
-                    style={{
-                      height: 38.67,
-                      borderRadius: 10,
-                      border: '1.33px solid #E5E7EB',
-                      paddingLeft: 13.33,
-                      paddingRight: 13.33,
-                      color: '#1E2939',
-                      fontSize: 14,
-                      fontWeight: '400',
-                      lineHeight: '20px',
+                    onChange={(e) => {
+                      setNewEmail(e.target.value);
+                      if (formErrors.email) setFormErrors((p) => ({ ...p, email: '' }));
                     }}
+                    placeholder="e.g. maria@pivodental.com"
+                    className={`bg-[#fbfdfd] border min-h-[39px] px-[12px] rounded-[9px] text-[12px] text-[#102f2e] placeholder-[#9aabaa] focus:outline-none focus:border-[#1a8a7a] ${
+                      formErrors.email ? 'border-rose-400' : 'border-[#dbe8e6]'
+                    }`}
+                    required
                   />
-                </div>
-
-                {/* Role Assignment */}
-                <div className="w-full flex flex-col items-start" style={{ paddingTop: 16 }}>
-                  <label
-                    style={{
-                      color: '#6A7282',
-                      fontSize: 12,
-                      fontWeight: '500',
-                      lineHeight: '16px',
-                      paddingBottom: 4,
-                    }}
-                  >
-                    Role Assignment *
-                  </label>
-                  <div
-                    className="w-full grid grid-cols-2 gap-2"
-                    style={{ paddingTop: 4 }}
-                  >
-                    {ADD_ROLE_OPTIONS.map((opt) => {
-                      const isSelected = newRole === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setNewRole(opt.id)}
-                          className="w-full flex flex-col items-start justify-center text-left transition-all cursor-pointer"
-                          style={{
-                            minHeight: 56.67,
-                            borderRadius: 10,
-                            paddingLeft: 13.33,
-                            paddingRight: 13.33,
-                            paddingTop: 10,
-                            paddingBottom: 10,
-                            background: isSelected ? opt.activeBg : '#FFFFFF',
-                            border: `1.33px solid ${isSelected ? opt.activeBorder : '#E5E7EB'}`,
-                          }}
-                        >
-                          <span
-                            style={{
-                              color: isSelected ? opt.activeText : '#1E2939',
-                              fontSize: 12,
-                              fontWeight: '600',
-                              lineHeight: '16px',
-                            }}
-                          >
-                            {opt.title}
-                          </span>
-                          <span
-                            style={{
-                              color: isSelected ? opt.activeText : '#7D9290',
-                              fontSize: 11,
-                              fontWeight: '400',
-                              lineHeight: '14px',
-                              opacity: 0.8,
-                              paddingTop: 2,
-                            }}
-                          >
-                            {opt.subtitle}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Default Login Password */}
-                <div className="w-full flex flex-col items-start" style={{ paddingTop: 16 }}>
-                  <label
-                    style={{
-                      color: '#6A7282',
-                      fontSize: 12,
-                      fontWeight: '500',
-                      lineHeight: '16px',
-                      paddingBottom: 4,
-                    }}
-                  >
-                    Default Login Password
-                  </label>
-                  <input
-                    type="text"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Pivodent123!"
-                    className="w-full focus:outline-none focus:border-[#0F3E38] transition-colors font-mono"
-                    style={{
-                      height: 38.67,
-                      borderRadius: 10,
-                      border: '1.33px solid #E5E7EB',
-                      paddingLeft: 13.33,
-                      paddingRight: 13.33,
-                      color: '#1E2939',
-                      fontSize: 13,
-                      fontWeight: '400',
-                      lineHeight: '20px',
-                    }}
-                  />
-                  <span
-                    style={{
-                      color: '#99A1AF',
-                      fontSize: 11,
-                      fontWeight: '400',
-                      marginTop: 4,
-                    }}
-                  >
-                    Staff can change this password after their first login.
-                  </span>
+                  {formErrors.email && (
+                    <p className="text-[11px] text-rose-600 font-medium">{formErrors.email}</p>
+                  )}
                 </div>
               </div>
 
-              {/* Footer Buttons */}
-              <div
-                className="w-full flex items-center justify-end gap-2"
-                style={{
-                  height: 72,
-                  paddingLeft: 24,
-                  paddingRight: 24,
-                  paddingTop: 16,
-                  paddingBottom: 16,
-                  borderTop: '1.33px solid #F3F4F6',
-                }}
-              >
+              {/* Clinic Role Dropdown (Figma 1609:20824) */}
+              <div className="flex flex-col gap-[6px] pt-[14px] relative">
+                <label className="text-[#7d9290] text-[10px] font-normal leading-[16px]">
+                  Clinic role
+                </label>
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="flex-1 flex items-center justify-center transition-colors hover:bg-slate-50 cursor-pointer"
-                  style={{
-                    height: 40,
-                    background: '#FFFFFF',
-                    border: '1px solid rgba(0, 0, 0, 0.05)',
-                    boxShadow: '0px 0px 2px rgba(0, 0, 0, 0.10)',
-                    borderRadius: 10,
-                    color: '#DA0F00',
-                    fontSize: 14,
-                    fontWeight: '700',
-                    lineHeight: '20px',
+                  onClick={() => setIsAddRoleMenuOpen((prev) => !prev)}
+                  className="bg-[#fbfdfd] border border-[#dbe8e6] min-h-[39px] px-[15px] rounded-[9px] flex items-center justify-between w-full cursor-pointer"
+                >
+                  <span className="text-[#315451] text-[12px] font-medium leading-[16px]">
+                    {newRole}
+                  </span>
+                  <img src={figmaChevronDownRole} alt="" className="w-[10px] h-[6px]" />
+                </button>
+
+                {isAddRoleMenuOpen && (
+                  <div className="absolute left-0 right-0 top-[76px] z-30 bg-white rounded-[5px] shadow-[0px_0px_2px_0px_rgba(0,0,0,0.25)] overflow-hidden py-1">
+                    {availableRoleOptions.map((roleOpt) => (
+                      <button
+                        key={roleOpt}
+                        type="button"
+                        onClick={() => {
+                          setNewRole(roleOpt);
+                          setIsAddRoleMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-[16px] py-[10px] text-[12px] font-medium leading-[16px] hover:bg-[#f2f8f7] transition-colors cursor-pointer ${
+                          newRole === roleOpt
+                            ? 'text-[#1a8a7a] bg-[#eef8f7]'
+                            : 'text-[#1e2939]'
+                        }`}
+                      >
+                        {roleOpt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Buttons */}
+              <div className="border-t border-[#e9f0ef] pt-[17px] mt-[22px] flex items-center justify-end gap-[8px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddModal(false);
+                    setIsAddRoleMenuOpen(false);
                   }}
+                  className="bg-white border border-[#d6e6e4] rounded-[10px] h-[40px] px-[15px] text-[#3f6562] text-[14px] font-bold leading-[20px] hover:bg-[#f7faf9] transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex-1 flex items-center justify-center gap-1.5 transition-colors hover:bg-[#14534B] cursor-pointer disabled:opacity-60"
+                  className="border border-[#218f8a] rounded-[10px] h-[40px] px-[15px] text-white text-[14px] font-bold leading-[20px] shadow-[0px_6px_8px_0px_rgba(36,140,135,0.18)] hover:opacity-95 transition-all cursor-pointer disabled:opacity-60"
                   style={{
-                    height: 40,
-                    background: '#0F3E38',
-                    borderRadius: 10,
-                    color: '#FFFFFF',
-                    fontSize: 14,
-                    fontWeight: '700',
-                    lineHeight: '20px',
+                    backgroundImage: 'linear-gradient(165.56deg, rgb(22, 133, 128) 0%, rgb(85, 198, 194) 100%)',
                   }}
                 >
-                  {isSubmitting ? (
-                    <span>Saving...</span>
-                  ) : (
-                    <>
-                      <UserPlus size={16} weight="bold" />
-                      <span>Create Staff User</span>
-                    </>
-                  )}
+                  {isSubmitting ? 'Sending...' : 'Send Invitation'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          INVITATION SENT MODAL (Figma 1611:20904)
+      ══════════════════════════════════════════════════════════════════════ */}
+      {showInviteSuccessModal && (
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-[3.5px] bg-[rgba(54,73,70,0.5)] flex items-center justify-center p-4"
+          onClick={() => setShowInviteSuccessModal(false)}
+        >
+          <div
+            className="bg-white rounded-[30px] px-[35px] py-[30px] shadow-[0px_3px_10px_0px_rgba(36,95,89,0.03)] w-full max-w-[485px] flex flex-col items-center gap-[35px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Brand Pill */}
+            <div className="bg-white/85 flex items-center justify-center gap-[8px] px-[20px] py-[5px] rounded-[38px]">
+              <img src={pivodentLogoImg} alt="Pivodent" className="w-[40px] h-[43px] object-contain" />
+              <span className="text-[#063e3f] text-[20px] font-bold tracking-tight">
+                PIVODENT
+              </span>
+            </div>
+
+            {/* Message + Done Button */}
+            <div className="flex flex-col items-center gap-[20px] w-full">
+              <p className="text-[24px] font-semibold text-center bg-gradient-to-r from-[#24888d] to-[#a9e3e6] bg-clip-text text-transparent">
+                Invitation sent through email.
+              </p>
+
+              <p className="text-[#7d9290] text-[12px] text-center max-w-[360px]">
+                If the email takes a few minutes or lands in Spam/Promotions (especially on school or corporate domains), you can also copy the direct link below:
+              </p>
+
+              {lastInviteUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(lastInviteUrl);
+                    showToast('Invitation link copied to clipboard!', 'success');
+                  }}
+                  className="w-full max-w-[415px] py-[11px] px-[15px] rounded-[10px] bg-[#f2f8f7] border border-[#cde2df] text-[#1a8a7a] text-[13px] font-semibold hover:bg-[#e5f3f1] transition-colors cursor-pointer"
+                >
+                  Copy Direct Invitation Link
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowInviteSuccessModal(false)}
+                className="w-full max-w-[415px] py-[15px] rounded-[12px] bg-gradient-to-r from-[#24888d] to-[#a9e3e6] border border-white drop-shadow-[0px_2px_2px_rgba(0,0,0,0.25)] text-white text-[14px] font-semibold tracking-[0.35px] hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete / Remove Staff Confirmation Modal */}
+      <ConfirmModal
+        isOpen={Boolean(memberToRemove)}
+        type="danger"
+        title={memberToRemove ? `Remove ${memberToRemove.name}?` : 'Remove Staff Member?'}
+        message={
+          memberToRemove
+            ? `This will permanently remove ${memberToRemove.name} (${memberToRemove.email}) from your clinic team and immediately revoke their dashboard access.`
+            : ''
+        }
+        confirmText={isDeletingMember ? 'Removing...' : 'Remove User'}
+        cancelText="Cancel"
+        onConfirm={handleConfirmRemoveMember}
+        onCancel={() => {
+          if (!isDeletingMember) setMemberToRemove(null);
+        }}
+      />
     </div>
   );
 }
