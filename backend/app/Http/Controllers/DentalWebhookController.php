@@ -22,23 +22,42 @@ class DentalWebhookController extends Controller
         $token = $request->query('hub_verify_token');
         $challenge = $request->query('hub_challenge');
 
-        // Get verify token from environment or use default
-        $verifyToken = config('services.facebook.webhook_verify_token', 'dental_appointment_webhook_token');
+        if (
+            !is_string($mode) || $mode !== 'subscribe' ||
+            !is_string($token) || trim($token) === '' ||
+            !is_string($challenge) || trim($challenge) === ''
+        ) {
+            Log::warning('Webhook verification failed: missing or invalid parameters', [
+                'mode' => is_string($mode) ? $mode : null,
+            ]);
 
-        $isTokenValid = ($token === $verifyToken) ||
-            FbPageIntegration::where('webhook_verify_token', $token)->exists();
+            return response('Forbidden', 403, ['Content-Type' => 'text/plain']);
+        }
 
-        if ($mode === 'subscribe' && $isTokenValid) {
+        $verifyToken = config('services.facebook.webhook_verify_token');
+        $isTokenValid = is_string($verifyToken) && $verifyToken !== '' && hash_equals($verifyToken, $token);
+
+        if (!$isTokenValid) {
+            $dbToken = FbPageIntegration::whereNotNull('webhook_verify_token')
+                ->where('webhook_verify_token', '!=', '')
+                ->where('webhook_verify_token', $token)
+                ->value('webhook_verify_token');
+
+            if (is_string($dbToken) && $dbToken !== '' && hash_equals($dbToken, $token)) {
+                $isTokenValid = true;
+            }
+        }
+
+        if ($isTokenValid) {
             Log::info('Webhook verified successfully');
-            return response($challenge, 200);
+            return response($challenge, 200, ['Content-Type' => 'text/plain']);
         }
 
         Log::warning('Webhook verification failed', [
             'mode' => $mode,
-            'token' => $token,
         ]);
 
-        return response('Forbidden', 403);
+        return response('Forbidden', 403, ['Content-Type' => 'text/plain']);
     }
 
     /**
@@ -48,12 +67,19 @@ class DentalWebhookController extends Controller
     {
         $data = $request->all();
 
-        Log::info('Webhook received, dispatching job');
+        Log::info('Webhook received, validating payload');
 
         // Verify this is a page subscription
-        if (($data['object'] ?? '') !== 'page') {
+        if (!is_string($data['object'] ?? null) || $data['object'] !== 'page') {
             return response('Not a page subscription', 404);
         }
+
+        $request->validate([
+            'object' => 'required|string|in:page',
+            'entry' => 'present|array',
+            'entry.*.id' => 'required|string',
+            'entry.*.messaging' => 'nullable|array',
+        ]);
 
         // In automated tests, run synchronously so test assertions evaluate immediately.
         // In production/web requests, dispatch after sending the 200 OK response to Facebook.
@@ -65,6 +91,6 @@ class DentalWebhookController extends Controller
         }
 
         // Always return 200 OK immediately so Facebook knows we received it
-        return response('EVENT_RECEIVED', 200);
+        return response('EVENT_RECEIVED', 200, ['Content-Type' => 'text/plain']);
     }
 }

@@ -34,11 +34,22 @@ class ProcessMessengerWebhook implements ShouldQueue
      */
     public function handle(ChatbotService $chatbot): void
     {
-        Log::info('Processing webhook job', ['entry_count' => count($this->data['entry'] ?? [])]);
+        $entries = $this->data['entry'] ?? null;
+        if (!is_array($entries)) {
+            Log::warning('Webhook job received payload without valid entry array');
+            return;
+        }
+
+        Log::info('Processing webhook job', ['entry_count' => count($entries)]);
 
         // Process each entry
-        foreach ($this->data['entry'] as $entry) {
-            $pageId = $entry['id'];
+        foreach ($entries as $entry) {
+            if (!is_array($entry) || empty($entry['id']) || !is_scalar($entry['id'])) {
+                Log::warning('Skipping malformed webhook entry');
+                continue;
+            }
+
+            $pageId = (string) $entry['id'];
 
             // Find clinic by page ID
             $integration = FbPageIntegration::where('fb_page_id', $pageId)
@@ -46,12 +57,21 @@ class ProcessMessengerWebhook implements ShouldQueue
                 ->with('clinic')
                 ->first();
 
-            if (!$integration) {
+            if (!$integration || !$integration->clinic) {
                 Log::warning('No integration found for page', ['page_id' => $pageId]);
                 continue;
             }
 
             $clinic = $integration->clinic;
+
+            // Explicitly block Messenger automation if clinic is suspended, expired, or pending approval
+            if (in_array(strtolower((string) $clinic->status), ['suspended', 'expired', 'pending', 'deleted', 'cancelled'], true)) {
+                Log::warning('Clinic is not active; skipping Messenger webhook event', [
+                    'clinic_id' => $clinic->id,
+                    'status' => $clinic->status,
+                ]);
+                continue;
+            }
 
             // Check if clinic has active subscription
             if (!$clinic->hasActiveSubscription()) {
@@ -67,8 +87,11 @@ class ProcessMessengerWebhook implements ShouldQueue
             }
 
             // Process messaging events
-            if (isset($entry['messaging'])) {
+            if (isset($entry['messaging']) && is_array($entry['messaging'])) {
                 foreach ($entry['messaging'] as $event) {
+                    if (!is_array($event)) {
+                        continue;
+                    }
                     $this->processMessagingEvent($clinic, $event, $chatbot, $integration, $pageId);
                 }
             }
@@ -106,34 +129,36 @@ class ProcessMessengerWebhook implements ShouldQueue
             return;
         }
 
+        $acquiredKeys = [];
+
         try {
             // Handle message event
             if (isset($event['message']) && (isset($event['message']['text']) || isset($event['message']['quick_reply']))) {
-                // Deduplicate incoming messages using Facebook mid
+                // Atomically deduplicate incoming messages using Facebook mid
                 if (!empty($event['message']['mid'])) {
                     $dedupKey = 'fb_mid_' . $event['message']['mid'];
-                    if (Cache::has($dedupKey)) {
+                    if (!Cache::add($dedupKey, true, now()->addMinutes(10))) {
                         Log::info('Duplicate Facebook message mid ignored (retry)', [
                             'mid' => $event['message']['mid'],
                             'sender_id' => $senderId,
                         ]);
                         return;
                     }
-                    Cache::put($dedupKey, true, now()->addMinutes(10));
+                    $acquiredKeys[] = $dedupKey;
                 }
 
                 // If it has a quick reply payload, treat it as a postback!
                 if (isset($event['message']['quick_reply']) && isset($event['message']['quick_reply']['payload'])) {
                     $payload = $event['message']['quick_reply']['payload'];
                     $quickReplyDedup = 'fb_qr_' . md5($senderId . '_' . $payload . '_' . floor(time() / 5));
-                    if (Cache::has($quickReplyDedup)) {
+                    if (!Cache::add($quickReplyDedup, true, now()->addMinutes(2))) {
                         Log::info('Duplicate quick reply payload ignored (throttled)', [
                             'sender_id' => $senderId,
                             'payload' => $payload,
                         ]);
                         return;
                     }
-                    Cache::put($quickReplyDedup, true, now()->addMinutes(2));
+                    $acquiredKeys[] = $quickReplyDedup;
 
                     Log::info('Processing quick reply payload in job as postback', [
                         'clinic_id' => $clinic->id,
@@ -146,7 +171,7 @@ class ProcessMessengerWebhook implements ShouldQueue
                     Log::info('Processing message in job', [
                         'clinic_id' => $clinic->id,
                         'sender_id' => $senderId,
-                        'text' => $text,
+                        'text_length' => mb_strlen($text),
                     ]);
                     $chatbot->handleMessage($clinic, $senderId, $text, $integration);
                 }
@@ -156,17 +181,17 @@ class ProcessMessengerWebhook implements ShouldQueue
                 // If timestamp in milliseconds is provided, normalize to a 5-second bucket; otherwise use current time bucket
                 $timeBucket = $rawTimestamp ? (int) floor($rawTimestamp / 5000) : (int) floor(time() / 5);
 
-                // Deduplicate postbacks using Facebook mid or stable time bucket
+                // Atomically deduplicate postbacks using Facebook mid or stable time bucket
                 $postbackMid = $event['postback']['mid'] ?? "{$senderId}_{$payload}_{$timeBucket}";
                 $dedupKey = 'fb_postback_' . md5($postbackMid);
-                if (Cache::has($dedupKey)) {
+                if (!Cache::add($dedupKey, true, now()->addMinutes(10))) {
                     Log::info('Duplicate Facebook postback ignored (retry)', [
                         'key' => $dedupKey,
                         'sender_id' => $senderId,
                     ]);
                     return;
                 }
-                Cache::put($dedupKey, true, now()->addMinutes(10));
+                $acquiredKeys[] = $dedupKey;
 
                 Log::info('Processing postback in job', [
                     'clinic_id' => $clinic->id,
@@ -176,13 +201,19 @@ class ProcessMessengerWebhook implements ShouldQueue
 
                 $chatbot->handlePostback($clinic, $senderId, $payload, $integration);
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // Release dedup keys so queue retries ($tries = 3) can reprocess transient failures
+            foreach ($acquiredKeys as $key) {
+                Cache::forget($key);
+            }
+
             Log::error('Error processing messaging event in job', [
                 'clinic_id' => $clinic->id,
                 'sender_id' => $senderId,
                 'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
             ]);
+
+            throw $e;
         }
     }
 }

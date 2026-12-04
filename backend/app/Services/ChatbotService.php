@@ -151,8 +151,26 @@ class ChatbotService
         $message = trim($message);
         $lower = strtolower($message);
         
-        // Store last message for language detection
+        // Store last message for language detection and append to chat history log for dashboard Inbox
         $session->setContext('last_message', $message);
+        $chatHistory = $session->getContext('chat_history', []);
+        if (!is_array($chatHistory)) {
+            $chatHistory = [];
+        }
+        $chatHistory[] = [
+            'id' => 'pt_' . uniqid(),
+            'sender' => 'patient',
+            'text' => $message,
+            'time' => now()->format('g:i A'),
+            'created_at' => now()->toISOString(),
+        ];
+        // Keep last 40 messages in session context
+        $session->setContext('chat_history', array_slice($chatHistory, -40));
+        $session->setContext('unread', true);
+        if (str_contains($lower, 'staff') || str_contains($lower, 'human') || str_contains($lower, 'tulong') || str_contains($lower, 'help') || str_contains($lower, 'inquire')) {
+            $session->setContext('needs_staff', true);
+            $session->setContext('resolved', false);
+        }
         
         // Detect and set language
         $detectedLang = $this->translator->detectLanguage($message);
@@ -236,6 +254,21 @@ class ChatbotService
      */
     protected function processPostback(ChatSession $session, string $payload, FbPageIntegration $integration): void
     {
+        // Log patient button click into chat_history so staff can monitor what the patient clicked
+        $readableClick = ucwords(strtolower(str_replace(['_', ':'], [' ', ' - '], $payload)));
+        $chatHistory = $session->getContext('chat_history', []);
+        if (!is_array($chatHistory)) {
+            $chatHistory = [];
+        }
+        $chatHistory[] = [
+            'id' => 'pt_btn_' . uniqid(),
+            'sender' => 'patient',
+            'text' => $readableClick,
+            'time' => now()->format('g:i A'),
+            'created_at' => now()->toISOString(),
+        ];
+        $session->setContext('chat_history', array_slice($chatHistory, -50));
+
         // Parse payload
         $parts = explode(':', $payload);
         $action = $parts[0];
@@ -1837,7 +1870,11 @@ class ChatbotService
         $buttons = [
             [
                 'title' => '🌐 Patient Portal',
-                'url' => url('/webview/patient/portal/' . $session->session_id),
+                'url' => \Illuminate\Support\Facades\URL::temporarySignedRoute(
+                    'webview.patient_portal',
+                    now()->addHours(2),
+                    ['sessionId' => $session->session_id]
+                ),
             ],
             [
                 'title' => '🏠 Main Menu',

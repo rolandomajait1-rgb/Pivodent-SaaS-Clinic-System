@@ -12,7 +12,7 @@ class FacebookService
     private ?string $appId;
     private ?string $appSecret;
     private ?string $redirectUri;
-    private string $apiVersion = 'v18.0';
+    private string $apiVersion = 'v21.0';
 
     public function __construct()
     {
@@ -43,7 +43,7 @@ class FacebookService
     public function exchangeCodeForToken(string $code): array
     {
         try {
-            $response = Http::get('https://graph.facebook.com/' . $this->apiVersion . '/oauth/access_token', [
+            $response = Http::timeout(10)->get('https://graph.facebook.com/' . $this->apiVersion . '/oauth/access_token', [
                 'client_id' => $this->appId,
                 'client_secret' => $this->appSecret,
                 'redirect_uri' => $this->redirectUri,
@@ -66,10 +66,11 @@ class FacebookService
     public function getUserPages(string $userAccessToken): array
     {
         try {
-            $response = Http::get('https://graph.facebook.com/' . $this->apiVersion . '/me/accounts', [
-                'access_token' => $userAccessToken,
-                'fields' => 'id,name,picture,access_token,category',
-            ]);
+            $response = Http::timeout(10)
+                ->withToken($userAccessToken)
+                ->get('https://graph.facebook.com/' . $this->apiVersion . '/me/accounts', [
+                    'fields' => 'id,name,picture,access_token,category',
+                ]);
 
             if (!$response->successful()) {
                 throw new Exception('Failed to fetch pages: ' . $response->body());
@@ -87,10 +88,11 @@ class FacebookService
     public function getPageDetails(string $pageId, string $pageAccessToken): array
     {
         try {
-            $response = Http::get('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId, [
-                'access_token' => $pageAccessToken,
-                'fields' => 'id,name,picture,category',
-            ]);
+            $response = Http::timeout(10)
+                ->withToken($pageAccessToken)
+                ->get('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId, [
+                    'fields' => 'id,name,picture,category',
+                ]);
 
             if (!$response->successful()) {
                 throw new Exception('Failed to fetch page details: ' . $response->body());
@@ -108,10 +110,11 @@ class FacebookService
     public function validatePageToken(string $pageId, string $pageAccessToken): bool
     {
         try {
-            $response = Http::get('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId, [
-                'access_token' => $pageAccessToken,
-                'fields' => 'id',
-            ]);
+            $response = Http::timeout(10)
+                ->withToken($pageAccessToken)
+                ->get('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId, [
+                    'fields' => 'id',
+                ]);
 
             return $response->successful();
         } catch (Exception $e) {
@@ -125,10 +128,11 @@ class FacebookService
     public function setupWebhook(string $pageId, string $pageAccessToken, string $webhookUrl, string $verifyToken): bool
     {
         try {
-            $response = Http::post('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId . '/subscribed_apps', [
-                'access_token' => $pageAccessToken,
-                'subscribed_fields' => 'messages,messaging_postbacks,messaging_optins',
-            ]);
+            $response = Http::timeout(10)
+                ->withToken($pageAccessToken)
+                ->post('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId . '/subscribed_apps', [
+                    'subscribed_fields' => 'messages,messaging_postbacks,messaging_optins',
+                ]);
 
             if (!$response->successful()) {
                 throw new Exception('Failed to setup webhook: ' . $response->body());
@@ -187,13 +191,14 @@ class FacebookService
     public function testWebhook(string $pageId, string $pageAccessToken): bool
     {
         try {
-            $response = Http::post('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId . '/messages', [
-                'access_token' => $pageAccessToken,
-                'recipient' => ['id' => $pageId],
-                'message' => [
-                    'text' => 'Webhook test message from Dental Clinic Chatbot System',
-                ],
-            ]);
+            $response = Http::timeout(10)
+                ->withToken($pageAccessToken)
+                ->post('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId . '/messages', [
+                    'recipient' => ['id' => $pageId],
+                    'message' => [
+                        'text' => 'Webhook test message from Dental Clinic Chatbot System',
+                    ],
+                ]);
 
             return $response->successful();
         } catch (Exception $e) {
@@ -207,9 +212,9 @@ class FacebookService
     public function getWebhookConfig(string $pageId, string $pageAccessToken): array
     {
         try {
-            $response = Http::get('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId . '/subscribed_apps', [
-                'access_token' => $pageAccessToken,
-            ]);
+            $response = Http::timeout(10)
+                ->withToken($pageAccessToken)
+                ->get('https://graph.facebook.com/' . $this->apiVersion . '/' . $pageId . '/subscribed_apps');
 
             if (!$response->successful()) {
                 throw new Exception('Failed to fetch webhook config: ' . $response->body());

@@ -12,7 +12,7 @@ class WitAiService
 
     public function __construct()
     {
-        $this->token = (string) (config('services.wit_ai.server_token') ?: env('WIT_AI_TOKEN', ''));
+        $this->token = (string) config('services.wit_ai.server_token', '');
     }
 
     /**
@@ -27,7 +27,6 @@ class WitAiService
 
         try {
             $response = Http::timeout(2)
-                ->withoutVerifying()
                 ->withToken($this->token)
                 ->get("https://api.wit.ai/message", [
                     'v' => $this->version,
