@@ -7,6 +7,7 @@ use App\Models\{Patient, PatientHistory, Prescription, ToothChart};
 use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class PatientController extends Controller
 {
@@ -17,15 +18,19 @@ class PatientController extends Controller
     {
         $clinicId = $request->user()->clinic_id;
 
-        $patients = Patient::where('clinic_id', $clinicId)
+        $query = Patient::where('clinic_id', $clinicId)
             ->withCount('appointments')
             ->with(['appointments' => function ($q) {
                 $q->orderBy('appointment_date', 'desc')->with(['service', 'approver']);
             }])
-            ->orderBy('full_name')
-            ->get();
+            ->orderBy('full_name');
 
-        return response()->json($patients);
+        if ($request->filled('per_page')) {
+            $perPage = max(1, min(200, (int) $request->query('per_page', 50)));
+            return response()->json($query->paginate($perPage));
+        }
+
+        return response()->json($query->limit(500)->get());
     }
 
     /**
@@ -87,19 +92,27 @@ class PatientController extends Controller
         // RBAC gate check
         if (Gate::has('manage-soap-notes') && !Gate::allows('manage-soap-notes')) {
             return response()->json([
-                'message' => 'Unauthorized: Only dentists and clinic administrators can record clinical SOAP notes.'
+                'message' => 'Unauthorized: Only dentists/doctors can write clinical notes for patients.'
             ], 403);
         }
 
         $validated = $request->validate([
-            'subjective'        => 'required|string',
-            'objective'         => 'nullable|string',
-            'assessment'        => 'required|string',
-            'plan'              => 'required|string',
-            'vital_signs'       => 'nullable|array',
-            'treatment'         => 'nullable|string',
-            'doctor_notes'      => 'nullable|string',
-            'dental_service_id' => 'nullable|exists:dental_services,id',
+            'subjective'        => 'required|string|max:5000',
+            'objective'         => 'nullable|string|max:5000',
+            'assessment'        => 'required|string|max:5000',
+            'plan'              => 'required|string|max:5000',
+            'vital_signs'       => 'nullable|array|max:20',
+            'vital_signs.*'     => [
+                'nullable',
+                function ($attribute, $value, $fail) {
+                    if (!is_scalar($value) || strlen((string) $value) > 64) {
+                        $fail("The {$attribute} must be a short scalar value.");
+                    }
+                },
+            ],
+            'treatment'         => 'nullable|string|max:5000',
+            'doctor_notes'      => 'nullable|string|max:5000',
+            'dental_service_id' => ['nullable', Rule::exists('dental_services', 'id')->where('clinic_id', $clinicId)],
             'service_date'      => 'nullable|date',
         ]);
 
@@ -149,10 +162,11 @@ class PatientController extends Controller
             'contact_number' => 'required|string|max:50',
             'email' => 'nullable|email|max:255',
             'address' => 'nullable|string|max:500',
-            'medical_history' => 'nullable|string',
-            'gender' => 'nullable|string|max:20',
-            'age' => 'nullable|integer',
-            'birth_date' => 'nullable|date',
+            'medical_history' => 'nullable|string|max:5000',
+            'gender' => 'nullable|string|max:50',
+            'age' => 'nullable|integer|min:0|max:120',
+            'birth_date' => 'nullable|date|before_or_equal:today',
+            'notes' => 'nullable|string|max:5000',
         ]);
 
         $patient = Patient::create([
@@ -166,6 +180,7 @@ class PatientController extends Controller
             'gender' => $request->gender,
             'age' => $request->age,
             'birth_date' => $request->birth_date,
+            'notes' => $request->notes,
         ]);
 
         AuditLogger::log(
@@ -181,5 +196,50 @@ class PatientController extends Controller
             'message' => 'Patient created successfully.',
             'patient' => $patient->load(['appointments'])
         ], 201);
+    }
+
+    /**
+     * Update an existing patient scoped to the authenticated clinic
+     */
+    public function updatePatient(Request $request, int $id)
+    {
+        $clinicId = $request->user()->clinic_id;
+
+        $patient = Patient::where('clinic_id', $clinicId)->find($id);
+        if (!$patient) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Patient not found.'
+            ], 404);
+        }
+
+        $validated = $request->validate([
+            'full_name' => 'required|string|max:255',
+            'contact_number' => 'required|string|max:50',
+            'email' => 'nullable|email|max:255',
+            'birth_date' => 'nullable|date|before_or_equal:today',
+            'age' => 'nullable|integer|min:0|max:120',
+            'gender' => 'nullable|string|max:50',
+            'address' => 'nullable|string|max:500',
+            'medical_history' => 'nullable|string|max:5000',
+            'notes' => 'nullable|string|max:5000',
+        ]);
+
+        $patient->update($validated);
+
+        AuditLogger::log(
+            $clinicId,
+            'update_patient',
+            'Patient',
+            $patient->id,
+            ['patient_name' => $patient->full_name],
+            $request
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Patient updated successfully.',
+            'patient' => $patient->fresh()->load(['appointments']),
+        ]);
     }
 }
