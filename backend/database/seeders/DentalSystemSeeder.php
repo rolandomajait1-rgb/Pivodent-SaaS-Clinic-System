@@ -14,14 +14,15 @@ class DentalSystemSeeder extends Seeder
         $this->command->info('🚀 Starting Dental System Seeder...');
 
         // Create default platform superadmin
-        \App\Models\User::updateOrCreate(
+        $superadmin = \App\Models\User::updateOrCreate(
             ['email' => 'admin@dentalsaas.com'],
             [
                 'name' => 'SaaS Administrator',
                 'password' => Hash::make('superadmin123'),
-                'is_superadmin' => true,
             ]
         );
+        $superadmin->is_superadmin = true;
+        $superadmin->save();
 
         // Create subscription plans
         $this->command->info('📋 Creating subscription plans...');
