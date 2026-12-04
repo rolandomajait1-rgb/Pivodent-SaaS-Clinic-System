@@ -1,6 +1,9 @@
 import { useState, useCallback, useEffect } from 'react';
 import { getPatientEhr, createPrescription, createSoapNote } from '../../api';
 import { useNotifications } from '../../context/NotificationContext';
+import { soapNoteSchema, prescriptionSchema, validateWithSchema, escapeHtml } from '../../validation/schemas';
+import { safeJsonParse, safeStorageGet } from '../../utils/storage';
+import { getRoleConfig } from '../../utils/permissions';
 
 const formatTime = (timeString) => {
   if (!timeString) return '';
@@ -12,7 +15,7 @@ const formatTime = (timeString) => {
   return `${formattedHours}:${m} ${ampm}`;
 };
 
-// ─── Patient Status Badge ─────────────────────────────────────────────────────
+// â”€â”€â”€ Patient Status Badge â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export function PatientStatusBadge({ status }) {
   const s = {
     Active:      'bg-emerald-100 text-emerald-800 border border-emerald-300',
@@ -28,8 +31,8 @@ export function PatientStatusBadge({ status }) {
   );
 }
 
-// ─── Avatar ───────────────────────────────────────────────────────────────────
-export function Avatar({ name, size = 'md' }) {
+// â”€â”€â”€ Avatar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function Avatar({ name, size = 'md' }) {
   if (!name) name = 'Walk-in';
   const initials = name
     .trim()
@@ -48,8 +51,8 @@ export function Avatar({ name, size = 'md' }) {
   );
 }
 
-// ─── Underlined Data Field Component ──────────────────────────────────────────
-function UnderlineField({ label, sublabel, value, placeholder = '—' }) {
+// â”€â”€â”€ Underlined Data Field Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function UnderlineField({ label, sublabel, value, placeholder = 'â€”' }) {
   return (
     <div className="w-full flex flex-col justify-start items-start">
       <div className="flex items-baseline gap-1">
@@ -64,7 +67,7 @@ function UnderlineField({ label, sublabel, value, placeholder = '—' }) {
       </div>
       <div className="w-full pt-1">
         <div className="w-full min-h-8 py-1 border-b border-black/10 flex items-center">
-          <span className={`text-sm ${value && value !== '—' ? 'text-slate-800 font-medium' : 'text-neutral-400 font-normal'}`}>
+          <span className={`text-sm ${value && value !== 'â€”' ? 'text-slate-800 font-medium' : 'text-neutral-400 font-normal'}`}>
             {value || placeholder}
           </span>
         </div>
@@ -73,7 +76,7 @@ function UnderlineField({ label, sublabel, value, placeholder = '—' }) {
   );
 }
 
-// ─── Question Row (Yes / No) Component ────────────────────────────────────────
+// â”€â”€â”€ Question Row (Yes / No) Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function QuestionRow({ number, question, answer = 'no' }) {
   const isYes = answer?.toLowerCase() === 'yes';
   const isNo = !isYes;
@@ -102,8 +105,16 @@ function QuestionRow({ number, question, answer = 'no' }) {
 }
 
 // ─── Patient Detail Modal ─────────────────────────────────────────────────────
-export default function PatientModal({ patient, onClose, isLarge = true }) {
+export default function PatientModal({ patient, onClose }) {
+  if (!patient) return null;
+  return <PatientModalContent patient={patient} onClose={onClose} />;
+}
+
+function PatientModalContent({ patient, onClose }) {
   const { showToast } = useNotifications();
+  const roleConfig = getRoleConfig(safeStorageGet('user', null));
+  const canWriteClinicalNotes = roleConfig.canWriteClinicalNotes;
+  const canWritePrescriptions = roleConfig.canWritePrescriptions;
   const [activeTab, setActiveTab] = useState('personal'); // 'personal' | 'visits' | 'soap' | 'prescriptions'
   const [ehrData, setEhrData] = useState(null);
   const [isLoadingEhr, setIsLoadingEhr] = useState(true);
@@ -112,7 +123,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
   // Prescription form states
   const [isAddingPrescription, setIsAddingPrescription] = useState(false);
   const [doctorName, setDoctorName] = useState(
-    () => localStorage.getItem('default_rx_doctor') || JSON.parse(localStorage.getItem('user') || '{}').full_name || ''
+    () => localStorage.getItem('default_rx_doctor') || safeStorageGet('user', {})?.full_name || ''
   );
   const [prcNumber, setPrcNumber] = useState(() => localStorage.getItem('default_rx_prc') || '');
   const [instructions, setInstructions] = useState('');
@@ -131,24 +142,52 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
   const [soapTreatment, setSoapTreatment]     = useState('');
   const [isSavingSoap, setIsSavingSoap]       = useState(false);
 
-  const fetchEhr = useCallback(async () => {
-    if (!patient?.id) return;
+  const patientId = patient.id;
+
+  const fetchEhr = useCallback(async ({ signal } = {}) => {
+    if (!patientId) return;
     setIsLoadingEhr(true);
     setEhrError('');
     try {
-      const data = await getPatientEhr(patient.id);
-      setEhrData(data);
+      const data = await getPatientEhr(patientId, { signal });
+      if (!signal?.aborted) {
+        setEhrData(data);
+      }
     } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) return;
       console.error(err);
       setEhrError('Failed to load electronic health records.');
     } finally {
-      setIsLoadingEhr(false);
+      if (!signal?.aborted) {
+        setIsLoadingEhr(false);
+      }
     }
-  }, [patient?.id]);
+  }, [patientId]);
 
   useEffect(() => {
-    fetchEhr();
-  }, [fetchEhr]);
+    if (!patientId) return undefined;
+    const controller = new AbortController();
+    getPatientEhr(patientId, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setEhrData(data);
+          setEhrError('');
+        }
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError' || controller.signal.aborted) return;
+        console.error(err);
+        setEhrError('Failed to load electronic health records.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingEhr(false);
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [patientId]);
 
   // Close on Escape key
   useEffect(() => {
@@ -173,18 +212,35 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
   const handleSavePrescription = async (e) => {
     e.preventDefault();
     if (!doctorName.trim()) { showToast('Doctor name is required.', 'warning'); return; }
-    const validItems = medItems.filter(item => item.name.trim() !== '');
-    if (validItems.length === 0) { showToast('At least one medicine item is required.', 'warning'); return; }
-    localStorage.setItem('default_rx_doctor', doctorName);
-    localStorage.setItem('default_rx_prc', prcNumber);
+    const rxCheck = validateWithSchema(prescriptionSchema, {
+      notes: instructions,
+      items: medItems.map((item) => ({
+        medication_name: item.name,
+        dosage: item.dosage,
+        frequency: item.frequency,
+        quantity: item.quantity,
+      })),
+    });
+    if (!rxCheck.success) {
+      showToast(Object.values(rxCheck.errors)[0] || 'Please fill in all medication fields (name, dosage, frequency, quantity).', 'warning');
+      return;
+    }
+    const cleanItems = rxCheck.data.items.map((item) => ({
+      name: item.medication_name,
+      dosage: item.dosage,
+      frequency: item.frequency,
+      quantity: item.quantity,
+    }));
+    localStorage.setItem('default_rx_doctor', doctorName.trim());
+    localStorage.setItem('default_rx_prc', prcNumber.trim());
     setIsSavingPrescription(true);
     try {
       const payload = {
         prescription_date: new Date().toISOString().split('T')[0],
-        doctor_name: doctorName,
-        prc_license_number: prcNumber,
-        items: validItems,
-        instructions,
+        doctor_name: doctorName.trim(),
+        prc_license_number: prcNumber.trim(),
+        items: cleanItems,
+        instructions: instructions.trim(),
       };
       const res = await createPrescription(patient.id, payload);
       if (res.success) {
@@ -204,22 +260,35 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
 
   const handleSaveSoapNote = async (e) => {
     e.preventDefault();
-    if (!soapSubjective || !soapAssessment || !soapPlan) {
-      showToast('Please fill out Subjective, Assessment, and Plan fields.', 'warning');
+    if (!soapSubjective.trim() || !soapObjective.trim() || !soapAssessment.trim() || !soapPlan.trim()) {
+      showToast('Please fill out Subjective, Objective, Assessment, and Plan fields.', 'warning');
+      return;
+    }
+    const soapCheck = validateWithSchema(soapNoteSchema, {
+      subjective: soapSubjective,
+      objective: soapObjective,
+      assessment: soapAssessment,
+      plan: soapPlan,
+      blood_pressure: soapBp,
+      heart_rate: soapPulse,
+      temperature: soapTemp,
+    });
+    if (!soapCheck.success) {
+      showToast(Object.values(soapCheck.errors)[0] || 'Please check SOAP note fields and vitals.', 'warning');
       return;
     }
     setIsSavingSoap(true);
     try {
       const payload = {
-        subjective: soapSubjective,
-        objective: soapObjective,
-        assessment: soapAssessment,
-        plan: soapPlan,
-        treatment: soapTreatment || 'Clinical Consultation',
+        subjective: soapCheck.data.subjective,
+        objective: soapCheck.data.objective,
+        assessment: soapCheck.data.assessment,
+        plan: soapCheck.data.plan,
+        treatment: soapTreatment.trim() || 'Clinical Consultation',
         vital_signs: {
-          blood_pressure: soapBp,
-          pulse: soapPulse,
-          temperature: soapTemp,
+          blood_pressure: soapCheck.data.blood_pressure,
+          pulse: soapCheck.data.heart_rate,
+          temperature: soapCheck.data.temperature,
         },
         service_date: new Date().toISOString().split('T')[0],
       };
@@ -249,16 +318,29 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
       showToast('Pop-up blocker is enabled. Please allow pop-ups to print SOAP notes.', 'warning');
       return;
     }
-    const clinic = JSON.parse(localStorage.getItem('clinic') || '{}');
-    const doctor = note.performed_by?.name || 'Attending Dentist';
-    const dateStr = note.service_date ? new Date(note.service_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '';
+    const clinic = safeStorageGet('clinic', {}) || {};
+    const doctor = escapeHtml(note.performed_by?.name || 'Attending Dentist');
+    const dateStr = escapeHtml(note.service_date ? new Date(note.service_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '');
     const vitals = note.vital_signs || {};
+    const safePatientName = escapeHtml(patient.full_name || '');
+    const safeClinicName = escapeHtml(clinic.clinic_name || 'Pivodent Dental Clinic');
+    const safeClinicAddress = escapeHtml(clinic.address || '');
+    const safeClinicPhone = escapeHtml(clinic.contact_number || '');
+    const safeAge = escapeHtml(patient.age || 'N/A');
+    const safeGender = escapeHtml(patient.gender || 'N/A');
+    const safeSubjective = escapeHtml(note.soap_subjective || 'None recorded.');
+    const safeObjective = escapeHtml(note.soap_objective || 'Normal clinical findings.');
+    const safeAssessment = escapeHtml(note.soap_assessment || note.diagnosis || 'None');
+    const safePlan = escapeHtml(note.soap_plan || note.treatment || 'Routine follow-up');
+    const safeBp = vitals.blood_pressure ? escapeHtml(vitals.blood_pressure) : '';
+    const safePulse = vitals.pulse ? escapeHtml(vitals.pulse) : '';
+    const safeTemp = vitals.temperature ? escapeHtml(vitals.temperature) : '';
 
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
       <head>
-        <title>SOAP Note - ${patient.full_name}</title>
+        <title>SOAP Note - ${safePatientName}</title>
         <style>
           body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 40px; color: #1e293b; line-height: 1.5; font-size: 13px; }
           .header { border-bottom: 2px solid #004E47; padding-bottom: 12px; margin-bottom: 20px; }
@@ -273,40 +355,40 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
       </head>
       <body>
         <div class="header">
-          <div class="clinic-name">${clinic.clinic_name || 'Pivodent Dental Clinic'}</div>
-          <div>${clinic.address || ''} · ${clinic.contact_number || ''}</div>
+          <div class="clinic-name">${safeClinicName}</div>
+          <div>${safeClinicAddress} &middot; ${safeClinicPhone}</div>
           <div class="doc-title">CONFIDENTIAL CLINICAL CONSULTATION NOTE (SOAP)</div>
         </div>
         <div class="meta-grid">
-          <div><strong>Patient Name:</strong> ${patient.full_name}</div>
+          <div><strong>Patient Name:</strong> ${safePatientName}</div>
           <div><strong>Date:</strong> ${dateStr}</div>
-          <div><strong>Age / Gender:</strong> ${patient.age || 'N/A'} / ${patient.gender || 'N/A'}</div>
+          <div><strong>Age / Gender:</strong> ${safeAge} / ${safeGender}</div>
           <div><strong>Attending Dentist:</strong> ${doctor}</div>
         </div>
         <div class="section">
-          <div class="sec-title">[S] Subjective — Chief Complaint & History</div>
-          <div>${note.soap_subjective || 'None recorded.'}</div>
+          <div class="sec-title">[S] Subjective &mdash; Chief Complaint &amp; History</div>
+          <div>${safeSubjective}</div>
         </div>
         <div class="section">
-          <div class="sec-title">[O] Objective — Examination & Clinical Findings</div>
-          <div>${note.soap_objective || 'Normal clinical findings.'}</div>
-          ${(vitals.blood_pressure || vitals.pulse || vitals.temperature) ? `
+          <div class="sec-title">[O] Objective &mdash; Examination &amp; Clinical Findings</div>
+          <div>${safeObjective}</div>
+          ${(safeBp || safePulse || safeTemp) ? `
             <div class="vitals-box">
-              ${vitals.blood_pressure ? `<span><strong>BP:</strong> ${vitals.blood_pressure}</span>` : ''}
-              ${vitals.pulse ? `<span><strong>Pulse:</strong> ${vitals.pulse} bpm</span>` : ''}
-              ${vitals.temperature ? `<span><strong>Temp:</strong> ${vitals.temperature} °C</span>` : ''}
+              ${safeBp ? `<span><strong>BP:</strong> ${safeBp}</span>` : ''}
+              ${safePulse ? `<span><strong>Pulse:</strong> ${safePulse} bpm</span>` : ''}
+              ${safeTemp ? `<span><strong>Temp:</strong> ${safeTemp} &deg;C</span>` : ''}
             </div>` : ''}
         </div>
         <div class="section">
-          <div class="sec-title">[A] Assessment — Diagnosis</div>
-          <div>${note.soap_assessment || note.diagnosis || 'None'}</div>
+          <div class="sec-title">[A] Assessment &mdash; Diagnosis</div>
+          <div>${safeAssessment}</div>
         </div>
         <div class="section">
-          <div class="sec-title">[P] Plan — Treatment & Recommendations</div>
-          <div>${note.soap_plan || note.treatment || 'Routine follow-up'}</div>
+          <div class="sec-title">[P] Plan &mdash; Treatment &amp; Recommendations</div>
+          <div>${safePlan}</div>
         </div>
         <div class="footer">
-          <div>Verified Electronic Health Record Entry · HIPAA Compliant</div>
+          <div>Verified Electronic Health Record Entry &middot; HIPAA Compliant</div>
           <div>Dentist Signature: __________________________</div>
         </div>
         <script>window.onload = function() { window.print(); };</script>
@@ -317,29 +399,37 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
   };
 
   const handlePrint = (rx) => {
-    const clinic = JSON.parse(localStorage.getItem('clinic') || '{}');
-    const clinicName = clinic.clinic_name || clinic.name || 'PIVODENT DENTAL CLINIC';
-    const clinicAddress = clinic.address || '';
-    const clinicPhone = clinic.contact_number || clinic.phone || '';
+    const clinic = safeStorageGet('clinic', {}) || {};
+    const clinicName = escapeHtml(clinic.clinic_name || clinic.name || 'PIVODENT DENTAL CLINIC');
+    const clinicAddress = escapeHtml(clinic.address || '');
+    const clinicPhone = escapeHtml(clinic.contact_number || clinic.phone || '');
     const printWindow = window.open('', '_blank', 'width=800,height=800');
     if (!printWindow) { showToast('Pop-up blocker is enabled. Please allow pop-ups to print prescriptions.', 'warning'); return; }
-    const dateStr = new Date(rx.prescription_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+    const dateStr = escapeHtml(new Date(rx.prescription_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }));
     let medsHtml = '';
-    const items = typeof rx.items === 'string' ? JSON.parse(rx.items) : rx.items;
+    const parsedItems = safeJsonParse(rx?.items, []);
+    const items = Array.isArray(parsedItems) ? parsedItems : [];
     items.forEach((item, index) => {
       medsHtml += `
         <div style="margin-bottom: 18px; line-height: 1.4;">
-          <div style="font-weight: bold; font-size: 16px;">${index + 1}. ${item.name}</div>
+          <div style="font-weight: bold; font-size: 16px;">${index + 1}. ${escapeHtml(item.name)}</div>
           <div style="font-size: 13px; color: #4b5563; margin-left: 15px;">
-            Dosage: ${item.dosage} &middot; Frequency: ${item.frequency} &middot; Qty: ${item.quantity}
+            Dosage: ${escapeHtml(item.dosage)} &middot; Frequency: ${escapeHtml(item.frequency)} &middot; Qty: ${escapeHtml(item.quantity)}
           </div>
         </div>
       `;
     });
+    const safePatientName = escapeHtml(patient.full_name || '');
+    const safePatientContact = escapeHtml(patient.contact_number || 'N/A');
+    const safePatientHistory = escapeHtml(patient.medical_history || 'None');
+    const safeRxId = escapeHtml(rx.id);
+    const safeInstructions = rx.instructions ? escapeHtml(rx.instructions) : '';
+    const safeDoctorName = escapeHtml(rx.doctor_name || '');
+    const safePrc = escapeHtml(rx.prc_license_number || 'N/A');
     const html = `
       <html>
         <head>
-          <title>Prescription - ${patient.full_name}</title>
+          <title>Prescription - ${safePatientName}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
             body { font-family: 'Plus Jakarta Sans', sans-serif; color: #1f2937; padding: 40px; margin: 0; background-color: #ffffff; }
@@ -364,22 +454,22 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
           </div>
           <div class="rx-details">
             <div>
-              <strong>PATIENT:</strong> ${patient.full_name}<br>
-              <strong>CONTACT:</strong> ${patient.contact_number || 'N/A'}<br>
-              <strong>MEDICAL NOTES:</strong> ${patient.medical_history || 'None'}
+              <strong>PATIENT:</strong> ${safePatientName}<br>
+              <strong>CONTACT:</strong> ${safePatientContact}<br>
+              <strong>MEDICAL NOTES:</strong> ${safePatientHistory}
             </div>
             <div style="text-align: right;">
               <strong>DATE:</strong> ${dateStr}<br>
-              <strong>RX REF:</strong> RX-${rx.id}
+              <strong>RX REF:</strong> RX-${safeRxId}
             </div>
           </div>
           <div class="rx-title">&#8478;</div>
           <div class="meds-container">${medsHtml}</div>
-          ${rx.instructions ? `<div style="margin-top:30px;border-top:1px solid #e5e7eb;padding-top:15px;"><div style="font-size:11px;font-weight:bold;text-transform:uppercase;letter-spacing:1px;color:#6b7280;margin-bottom:5px;">Instructions:</div><div style="font-size:14px;line-height:1.5;">${rx.instructions}</div></div>` : ''}
+          ${safeInstructions ? `<div style="margin-top:30px;border-top:1px solid #e5e7eb;padding-top:15px;"><div style="font-size:11px;font-weight:bold;text-transform:uppercase;letter-spacing:1px;color:#6b7280;margin-bottom:5px;">Instructions:</div><div style="font-size:14px;line-height:1.5;">${safeInstructions}</div></div>` : ''}
           <div class="footer-signature">
             <div class="signature-block">
-              <div class="signature-line">Dr. ${rx.doctor_name}</div>
-              <div class="signature-prc">PRC License No: ${rx.prc_license_number || 'N/A'}</div>
+              <div class="signature-line">Dr. ${safeDoctorName}</div>
+              <div class="signature-prc">PRC License No: ${safePrc}</div>
             </div>
           </div>
           <script>window.onload = function() { window.print(); };</script>
@@ -397,7 +487,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
   const nameParts = (patient.full_name || 'Evelyn Hughes').trim().split(' ').filter(Boolean);
   const lastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : nameParts[0] || 'Hughes';
   const firstName = nameParts.length > 1 ? nameParts.slice(0, nameParts.length - 1).join(' ') : nameParts[0] || 'Evelyn';
-  const middleName = '—';
+  const middleName = 'â€”';
 
   // Gender flags
   const gender = (patient.gender || patient.sex || 'Female').toLowerCase();
@@ -428,12 +518,11 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
         onClick={(e) => e.stopPropagation()}
         style={{ animation: 'modal-in 0.2s cubic-bezier(0.16,1,0.3,1)' }}
       >
-        {/* ── TOP BAR (Header matching Figma top navigation) ── */}
+        {/* â”€â”€ TOP BAR (Header matching Figma top navigation) â”€â”€ */}
         <div className="w-full bg-white border-b border-black/10 px-6 py-3.5 flex justify-between items-center shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-1.5 h-6 bg-emerald-900 rounded-full" />
             <div>
-              <p className="text-gray-400 text-[10px] font-semibold uppercase tracking-wider">Clinic Owner</p>
               <h2 className="text-emerald-900 text-lg font-bold">Patient Information</h2>
             </div>
           </div>
@@ -456,7 +545,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
           </div>
         </div>
 
-        {/* ── PATIENT BANNER (Summary card with avatar, name, badges, contacts) ── */}
+        {/* â”€â”€ PATIENT BANNER (Summary card with avatar, name, badges, contacts) â”€â”€ */}
         <div className="w-full px-6 py-4 bg-white border-b border-emerald-900/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-4">
             <Avatar name={patient.full_name} size="lg" />
@@ -487,7 +576,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
           </div>
         </div>
 
-        {/* ── TABS BAR (Personal Info, Visit History, Treatment Notes, Prescriptions) ── */}
+        {/* â”€â”€ TABS BAR (Personal Info, Visit History, Treatment Notes, Prescriptions) â”€â”€ */}
         <div className="w-full bg-white border-b border-emerald-900/10 px-6 flex gap-6 shrink-0 overflow-x-auto no-scrollbar">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
@@ -508,14 +597,14 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
           })}
         </div>
 
-        {/* ── MODAL BODY CONTENT ── */}
+        {/* â”€â”€ MODAL BODY CONTENT â”€â”€ */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-50/60">
 
-          {/* ═══════════ TAB 1: PERSONAL INFO (FIGMA INTAKE LAYOUT) ═══════════ */}
+          {/* â•â•â•â•â•â•â•â•â•â•â• TAB 1: PERSONAL INFO (FIGMA INTAKE LAYOUT) â•â•â•â•â•â•â•â•â•â•â• */}
           {activeTab === 'personal' && (
             <div className="max-w-4xl mx-auto space-y-6">
 
-              {/* ── CARD 1: PERSONAL INFORMATION ── */}
+              {/* â”€â”€ CARD 1: PERSONAL INFORMATION â”€â”€ */}
               <div className="p-6 bg-white rounded-xl border border-emerald-900/10 shadow-xs space-y-5">
                 <div className="pb-2 border-b-[1.33px] border-emerald-900 flex items-center gap-2">
                   <span className="text-emerald-900 text-xs font-bold uppercase tracking-wider">
@@ -544,7 +633,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
 
                 {/* Nickname & Sex */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <UnderlineField label="Nickname" value="—" />
+                  <UnderlineField label="Nickname" value="â€”" />
                   <div>
                     <span className="text-gray-500 text-[10px] font-bold uppercase tracking-wider block mb-2">Sex</span>
                     <div className="flex items-center gap-5 pt-1">
@@ -572,7 +661,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
 
                 {/* Religion & Nationality */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <UnderlineField label="Religion" value="—" />
+                  <UnderlineField label="Religion" value="â€”" />
                   <UnderlineField label="Nationality" value={patient.nationality || 'Filipino'} />
                 </div>
 
@@ -581,9 +670,9 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
 
                 {/* Phone Numbers */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <UnderlineField label="Home No." value="—" />
-                  <UnderlineField label="Office No." value="—" />
-                  <UnderlineField label="Fax No." value="—" />
+                  <UnderlineField label="Home No." value="â€”" />
+                  <UnderlineField label="Office No." value="â€”" />
+                  <UnderlineField label="Fax No." value="â€”" />
                 </div>
 
                 {/* Cell / Mobile & Email */}
@@ -595,14 +684,14 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                 {/* Occupation & Insurance */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <UnderlineField label="Occupation" value={patient.occupation || 'Accountant'} />
-                  <UnderlineField label="Dental Insurance" value={patient.insurance || '—'} />
-                  <UnderlineField label="Effective Date" value="—" />
+                  <UnderlineField label="Dental Insurance" value={patient.insurance || 'â€”'} />
+                  <UnderlineField label="Effective Date" value="â€”" />
                 </div>
 
                 {/* Minors & Referral */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <UnderlineField label="Parent / Guardian's Name (for minors)" value="Mark Hughes" />
-                  <UnderlineField label="Whom may we thank for referring you?" value="—" />
+                  <UnderlineField label="Whom may we thank for referring you?" value="â€”" />
                 </div>
 
                 {/* Reason for Consultation */}
@@ -616,7 +705,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                 </div>
               </div>
 
-              {/* ── CARD 2: DENTAL HISTORY ── */}
+              {/* â”€â”€ CARD 2: DENTAL HISTORY â”€â”€ */}
               <div className="p-6 bg-white rounded-xl border border-emerald-900/10 shadow-xs space-y-4">
                 <div className="pb-2 border-b-[1.33px] border-emerald-900 flex items-center gap-2">
                   <span className="text-emerald-900 text-xs font-bold uppercase tracking-wider">
@@ -624,12 +713,12 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <UnderlineField label="Previous Dentist: Dr." value="—" />
+                  <UnderlineField label="Previous Dentist: Dr." value="â€”" />
                   <UnderlineField label="Last Dental Visit" value={lastVisitDate} />
                 </div>
               </div>
 
-              {/* ── CARD 3: MEDICAL HISTORY ── */}
+              {/* â”€â”€ CARD 3: MEDICAL HISTORY â”€â”€ */}
               <div className="p-6 bg-white rounded-xl border border-emerald-900/10 shadow-xs space-y-5">
                 <div className="pb-2 border-b-[1.33px] border-emerald-900 flex items-center gap-2">
                   <span className="text-emerald-900 text-xs font-bold uppercase tracking-wider">
@@ -639,9 +728,9 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
 
                 {/* Physician Details */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <UnderlineField label="Name of Physician: Dr." value="—" />
-                  <UnderlineField label="Specialty (if applicable)" value="—" />
-                  <UnderlineField label="Office Address" value="—" />
+                  <UnderlineField label="Name of Physician: Dr." value="â€”" />
+                  <UnderlineField label="Specialty (if applicable)" value="â€”" />
+                  <UnderlineField label="Office Address" value="â€”" />
                 </div>
 
                 {/* 8 Medical Screening Questions */}
@@ -693,8 +782,8 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
 
                 {/* Vitals Baseline */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-                  <UnderlineField label="Bleeding Time" value="—" />
-                  <UnderlineField label="Blood Type" value="—" />
+                  <UnderlineField label="Bleeding Time" value="â€”" />
+                  <UnderlineField label="Blood Type" value="â€”" />
                   <UnderlineField label="Blood Pressure" value={soapBp || '120/80 mmHg'} />
                 </div>
 
@@ -703,9 +792,9 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                   <span className="text-gray-500 text-[10px] font-bold uppercase tracking-wider block">
                     For Women Only
                   </span>
-                  <QuestionRow number="•" question="Are you pregnant?" answer="no" />
-                  <QuestionRow number="•" question="Are you nursing?" answer="no" />
-                  <QuestionRow number="•" question="Are you taking birth control pills?" answer="no" />
+                  <QuestionRow number="â€¢" question="Are you pregnant?" answer="no" />
+                  <QuestionRow number="â€¢" question="Are you nursing?" answer="no" />
+                  <QuestionRow number="â€¢" question="Are you taking birth control pills?" answer="no" />
                 </div>
 
                 {/* Systemic Conditions Checklist */}
@@ -739,7 +828,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
             </div>
           )}
 
-          {/* ═══════════ TAB 2: VISIT HISTORY ═══════════ */}
+          {/* â•â•â•â•â•â•â•â•â•â•â• TAB 2: VISIT HISTORY â•â•â•â•â•â•â•â•â•â•â• */}
           {activeTab === 'visits' && (
             <div className="max-w-4xl mx-auto space-y-4">
               <div className="flex justify-between items-center mb-2">
@@ -771,7 +860,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-bold text-emerald-900">₱{(app.service?.price || 0).toLocaleString()}</p>
+                        <p className="text-sm font-bold text-emerald-900">â‚±{(app.service?.price || 0).toLocaleString()}</p>
                         <span className={`text-[10px] font-bold mt-0.5 inline-block px-2 py-0.5 rounded-full ${
                           app.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' :
                           app.status === 'Cancelled' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700'
@@ -786,7 +875,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
             </div>
           )}
 
-          {/* ═══════════ TAB 3: TREATMENT NOTES (SOAP) ═══════════ */}
+          {/* â•â•â•â•â•â•â•â•â•â•â• TAB 3: TREATMENT NOTES (SOAP) â•â•â•â•â•â•â•â•â•â•â• */}
           {activeTab === 'soap' && (
             <div className="max-w-4xl mx-auto space-y-6">
               {isLoadingEhr ? (
@@ -805,19 +894,25 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                       </h4>
                       <p className="text-xs text-slate-500">Structured Subjective, Objective, Assessment, Plan (SOAP) records</p>
                     </div>
-                    {!isAddingSoap && (
-                      <button
-                        onClick={() => setIsAddingSoap(true)}
-                        className="flex items-center gap-1.5 px-4 py-2 bg-emerald-900 hover:bg-emerald-950 text-white text-xs font-bold rounded-xl transition-all cursor-pointer shadow-xs"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">add</span>
-                        Record SOAP Note
-                      </button>
+                    {canWriteClinicalNotes ? (
+                      !isAddingSoap && (
+                        <button
+                          onClick={() => setIsAddingSoap(true)}
+                          className="flex items-center gap-1.5 px-4 py-2 bg-emerald-900 hover:bg-emerald-950 text-white text-xs font-bold rounded-xl transition-all cursor-pointer shadow-xs"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">add</span>
+                          Record SOAP Note
+                        </button>
+                      )
+                    ) : (
+                      <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-3 py-1.5 rounded-lg">
+                        Read-only · Dentists only
+                      </span>
                     )}
                   </div>
 
-                  {/* Add SOAP Form */}
-                  {isAddingSoap && (
+                  {/* Add SOAP Form — Dentist only */}
+                  {canWriteClinicalNotes && isAddingSoap && (
                     <form onSubmit={handleSaveSoapNote} className="bg-white border border-slate-300 rounded-2xl p-6 shadow-md space-y-4">
                       <div className="flex justify-between items-center border-b border-slate-100 pb-3">
                         <h5 className="font-bold text-sm text-slate-900">New Clinical SOAP Note</h5>
@@ -888,7 +983,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                                 Consulted by: {note.performed_by?.name || 'Attending Dentist'}
                               </p>
                               <p className="text-[11px] text-slate-400 mt-0.5">
-                                Date: {note.service_date} {note.treatment && `· Treatment: ${note.treatment}`}
+                                Date: {note.service_date} {note.treatment && `Â· Treatment: ${note.treatment}`}
                               </p>
                             </div>
                             <button
@@ -927,7 +1022,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
             </div>
           )}
 
-          {/* ═══════════ TAB 4: PRESCRIPTIONS ═══════════ */}
+          {/* â•â•â•â•â•â•â•â•â•â•â• TAB 4: PRESCRIPTIONS â•â•â•â•â•â•â•â•â•â•â• */}
           {activeTab === 'prescriptions' && (
             <div className="max-w-4xl mx-auto space-y-6">
               {isLoadingEhr ? (
@@ -946,19 +1041,25 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                       </h4>
                       <p className="text-xs text-slate-500">Manage, record, and print official patient prescriptions</p>
                     </div>
-                    {!isAddingPrescription && (
-                      <button
-                        onClick={() => setIsAddingPrescription(true)}
-                        className="flex items-center gap-1.5 px-4 py-2 bg-emerald-900 hover:bg-emerald-950 text-white text-xs font-bold rounded-xl transition-all cursor-pointer shadow-xs"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">edit_document</span>
-                        Write Prescription
-                      </button>
+                    {canWritePrescriptions ? (
+                      !isAddingPrescription && (
+                        <button
+                          onClick={() => setIsAddingPrescription(true)}
+                          className="flex items-center gap-1.5 px-4 py-2 bg-emerald-900 hover:bg-emerald-950 text-white text-xs font-bold rounded-xl transition-all cursor-pointer shadow-xs"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">edit_document</span>
+                          Write Prescription
+                        </button>
+                      )
+                    ) : (
+                      <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-3 py-1.5 rounded-lg">
+                        Read-only · Dentists only
+                      </span>
                     )}
                   </div>
 
-                  {/* Add Prescription Form */}
-                  {isAddingPrescription && (
+                  {/* Add Prescription Form — Dentist only */}
+                  {canWritePrescriptions && isAddingPrescription && (
                     <form onSubmit={handleSavePrescription} className="bg-white border border-slate-300 rounded-2xl p-6 shadow-md space-y-4">
                       <div className="flex justify-between items-center border-b border-slate-100 pb-3">
                         <h5 className="font-bold text-sm text-slate-900">New Prescription</h5>
@@ -983,10 +1084,10 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                         {medItems.map((item, idx) => (
                           <div key={idx} className="flex gap-2 items-center">
                             <div className="grid grid-cols-12 gap-2 flex-1">
-                              <input type="text" value={item.name} onChange={e => handleMedItemChange(idx, 'name', e.target.value)} placeholder="Medicine name & strength" required={idx === 0} className="col-span-6 px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
-                              <input type="text" value={item.dosage} onChange={e => handleMedItemChange(idx, 'dosage', e.target.value)} placeholder="Dosage" className="col-span-2 px-2 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
-                              <input type="text" value={item.frequency} onChange={e => handleMedItemChange(idx, 'frequency', e.target.value)} placeholder="Frequency" className="col-span-2 px-2 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
-                              <input type="text" value={item.quantity} onChange={e => handleMedItemChange(idx, 'quantity', e.target.value)} placeholder="Qty" className="col-span-2 px-2 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
+                              <input type="text" maxLength={150} value={item.name} onChange={e => handleMedItemChange(idx, 'name', e.target.value)} placeholder="Medicine name & strength" required className="col-span-6 px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
+                              <input type="text" maxLength={100} value={item.dosage} onChange={e => handleMedItemChange(idx, 'dosage', e.target.value)} placeholder="Dosage" required className="col-span-2 px-2 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
+                              <input type="text" maxLength={100} value={item.frequency} onChange={e => handleMedItemChange(idx, 'frequency', e.target.value)} placeholder="Frequency" required className="col-span-2 px-2 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
+                              <input type="text" maxLength={50} value={item.quantity} onChange={e => handleMedItemChange(idx, 'quantity', e.target.value)} placeholder="Qty" required className="col-span-2 px-2 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
                             </div>
                             <button type="button" onClick={() => handleRemoveMedRow(idx)} disabled={medItems.length === 1} className="p-1.5 text-red-500 hover:bg-red-50 rounded-full disabled:opacity-30">
                               <span className="material-symbols-outlined text-[18px]">delete</span>
@@ -1021,7 +1122,8 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
                       </div>
                     ) : (
                       ehrData.prescriptions.map((rx) => {
-                        const items = typeof rx.items === 'string' ? JSON.parse(rx.items) : rx.items;
+                        const parsedItems = safeJsonParse(rx?.items, []);
+    const items = Array.isArray(parsedItems) ? parsedItems : [];
                         return (
                           <div key={rx.id} className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-3">
                             <div className="flex justify-between items-start border-b border-slate-100 pb-3">
@@ -1069,7 +1171,7 @@ export default function PatientModal({ patient, onClose, isLarge = true }) {
 
         </div>
 
-        {/* ── FOOTER ── */}
+        {/* â”€â”€ FOOTER â”€â”€ */}
         <div className="px-6 py-3.5 bg-white border-t border-black/10 flex justify-end shrink-0">
           <button
             onClick={onClose}
