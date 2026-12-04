@@ -19,6 +19,9 @@ use Illuminate\Http\Request;
 class DashboardApiController extends Controller
 {
     // Auth delegations
+    public function me(Request $request) { return resolve(AuthController::class)->me($request); }
+    public function updateProfile(Request $request) { return resolve(AuthController::class)->updateProfile($request); }
+    public function changePassword(Request $request) { return resolve(AuthController::class)->changePassword($request); }
     public function login(Request $request) { return resolve(AuthController::class)->login($request); }
     public function logout(Request $request) { return resolve(AuthController::class)->logout($request); }
     public function register(Request $request) { return resolve(AuthController::class)->register($request); }
@@ -27,6 +30,7 @@ class DashboardApiController extends Controller
     public function googleLogin(Request $request) { return resolve(AuthController::class)->googleLogin($request); }
     public function forgotPassword(Request $request) { return resolve(AuthController::class)->forgotPassword($request); }
     public function resetPassword(Request $request) { return resolve(AuthController::class)->resetPassword($request); }
+    public function checkInvite(Request $request) { return resolve(AuthController::class)->checkInvite($request); }
     public function acceptInvite(Request $request) { return resolve(AuthController::class)->acceptInvite($request); }
 
     // Appointments & Walk-In delegations
@@ -35,17 +39,14 @@ class DashboardApiController extends Controller
     public function getAppointments(Request $request) { return resolve(AppointmentController::class)->getAppointments($request); }
     public function createAppointment(Request $request) { return resolve(AppointmentController::class)->createAppointment($request); }
     public function updateAppointmentStatus(Request $request, int $id) { return resolve(AppointmentController::class)->updateAppointmentStatus($request, $id); }
-    public function getQueue(Request $request) { return resolve(AppointmentController::class)->getOverview($request); }
 
     // Patients & EHR delegations
     public function getPatients(Request $request) { return resolve(PatientController::class)->getPatients($request); }
     public function createPatient(Request $request) { return resolve(PatientController::class)->createPatient($request); }
+    public function updatePatient(Request $request, int $id) { return resolve(PatientController::class)->updatePatient($request, $id); }
     public function getPatientEhr(Request $request, int $id) { return resolve(PatientController::class)->getPatientEhr($request, $id); }
     public function createPrescription(Request $request, int $id) { return resolve(PrescriptionController::class)->createPrescription($request, $id); }
     public function storeSoapNote(Request $request, int $id) { return resolve(PatientController::class)->storeSoapNote($request, $id); }
-    public function updateToothChart(Request $request, int $id) {
-        return response()->json(['success' => true, 'message' => 'Tooth chart legacy call noted.']);
-    }
 
     // Staff & Users delegations
     public function getStaff(Request $request) { return resolve(StaffController::class)->getStaff($request); }
@@ -72,6 +73,9 @@ class DashboardApiController extends Controller
     public function getFacebookPageDetails(Request $request) { return resolve(IntegrationController::class)->getFacebookPageDetails($request); }
     public function validateFacebookToken(Request $request) { return resolve(IntegrationController::class)->validateFacebookToken($request); }
     public function testFacebookWebhook(Request $request) { return resolve(IntegrationController::class)->testFacebookWebhook($request); }
+    public function getInboxConversations(Request $request) { return resolve(IntegrationController::class)->getInboxConversations($request); }
+    public function sendInboxReply(Request $request) { return resolve(IntegrationController::class)->sendInboxReply($request); }
+    public function updateInboxConversationStatus(Request $request) { return resolve(IntegrationController::class)->updateInboxConversationStatus($request); }
 
     // Notifications delegations
     public function getNotifications(Request $request) { return resolve(NotificationController::class)->getNotifications($request); }
@@ -82,4 +86,15 @@ class DashboardApiController extends Controller
     // Subscription & Billing delegations
     public function getSubscription(Request $request) { return resolve(SubscriptionController::class)->getSubscription($request); }
     public function changePlan(Request $request) { return resolve(SubscriptionController::class)->changePlan($request); }
+
+    // Platform-wide active announcements for clinic users
+    public function getActiveAnnouncements()
+    {
+        $announcements = \App\Models\PlatformAnnouncement::currentlyVisible()
+            ->orderByRaw("CASE WHEN type = 'maintenance' THEN 0 WHEN type = 'warning' THEN 1 ELSE 2 END")
+            ->latest('created_at')
+            ->get(['id', 'title', 'message', 'type', 'starts_at', 'ends_at', 'created_at']);
+
+        return response()->json($announcements);
+    }
 }
