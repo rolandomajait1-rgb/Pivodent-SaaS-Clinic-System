@@ -40,7 +40,8 @@ class WorkflowAutomationService
                     $emailDetails['subject'],
                     $emailDetails['body'],
                     $clinic->clinic_name,
-                    $clinic
+                    $clinic,
+                    $emailDetails['meta'] ?? []
                 );
 
                 $notifTypeEnum = $this->mapEventTypeToNotificationEnum($eventType);
@@ -66,7 +67,7 @@ class WorkflowAutomationService
         // 2. Process Messenger Workflow
         $integration = $clinic->fbPageIntegration()->where('is_active', true)->latest()->first() ?? $clinic->fbPageIntegration;
         $messengerEnabled = $notifSettings['messenger_enabled'] ?? true;
-        if ($messengerEnabled && $integration && $integration->is_active && !empty($patient->fb_messenger_id) && !str_starts_with($patient->fb_messenger_id, 'walkin_') && !str_starts_with($patient->fb_messenger_id, 'web_')) {
+        if ($messengerEnabled && $integration && $integration->is_active && !empty($patient->fb_messenger_id) && !str_starts_with($patient->fb_messenger_id, 'walkin_') && !str_starts_with($patient->fb_messenger_id, 'web_') && !str_starts_with($patient->fb_messenger_id, 'email_')) {
             $messengerText = $this->getMessengerMessage($eventType, $clinic, $patient, $appointment, $notifSettings, $extraData);
             if (!empty($messengerText)) {
                 try {
@@ -273,9 +274,105 @@ class WorkflowAutomationService
                 break;
         }
 
+        $dateStr = $appointment ? Carbon::parse($appointment->appointment_date)->format('M d, Y') : ($extraData['date'] ?? Carbon::tomorrow()->format('M d, Y'));
+        $timeStr = $appointment ? Carbon::parse($appointment->appointment_time)->format('g:i A') : ($extraData['time'] ?? '09:00 AM');
+        $serviceName = $appointment?->service?->service_name ?? ($extraData['service_name'] ?? 'Dental Service');
+        $ref = $appointment?->reference_number ?? ($extraData['reference'] ?? 'N/A');
+        $patientName = $patient->full_name ?? 'Valued Patient';
+        $escapedClinic = e($clinic->clinic_name);
+
+        $meta = match ($eventType) {
+            'booking_created' => [
+                'badge_text' => 'BOOKING REQUEST',
+                'headline' => 'Booking request<br />received.',
+                'greeting' => "Hello {$patientName},",
+                'intro' => "Thank you for requesting an appointment at <strong style=\"color: #0F3E38; font-weight: 600;\">{$escapedClinic}</strong>. Our clinical team is reviewing your schedule and will send confirmation shortly.",
+                'card_title' => 'Your booking summary',
+                'meta_columns' => [
+                    ['label' => 'STATUS', 'value' => 'Pending Review', 'is_pill' => true],
+                    ['label' => 'SERVICE', 'value' => $serviceName],
+                    ['label' => 'REQUESTED SLOT', 'value' => "{$dateStr} · {$timeStr}"],
+                ],
+                'footer_question' => 'Need to update this request?',
+            ],
+            'appointment_approved' => [
+                'badge_text' => 'APPOINTMENT CONFIRMATION',
+                'headline' => 'Your visit is<br />confirmed.',
+                'greeting' => "Hello {$patientName},",
+                'intro' => "Your dental appointment at <strong style=\"color: #0F3E38; font-weight: 600;\">{$escapedClinic}</strong> has been approved and confirmed. Please arrive at least 10 minutes early.",
+                'card_title' => 'Appointment details',
+                'meta_columns' => [
+                    ['label' => 'STATUS', 'value' => 'Confirmed', 'is_pill' => true],
+                    ['label' => 'SERVICE', 'value' => $serviceName],
+                    ['label' => 'SCHEDULE', 'value' => "{$dateStr} · {$timeStr}"],
+                ],
+                'footer_question' => 'Need to cancel or reschedule?',
+            ],
+            'appointment_cancelled' => [
+                'badge_text' => 'APPOINTMENT UPDATE',
+                'headline' => 'Appointment<br />cancelled.',
+                'greeting' => "Hello {$patientName},",
+                'intro' => "Your scheduled visit (Ref: <strong style=\"color: #0F3E38; font-weight: 600;\">" . e($ref) . "</strong>) at <strong style=\"color: #0F3E38; font-weight: 600;\">{$escapedClinic}</strong> has been cancelled.",
+                'card_title' => 'Cancellation details',
+                'meta_columns' => [
+                    ['label' => 'STATUS', 'value' => 'Cancelled', 'is_pill' => true],
+                    ['label' => 'SERVICE', 'value' => $serviceName],
+                    ['label' => 'REFERENCE', 'value' => $ref],
+                ],
+                'footer_question' => 'Would you like to rebook?',
+            ],
+            'appointment_rescheduled' => [
+                'badge_text' => 'SCHEDULE UPDATE',
+                'headline' => 'Appointment<br />rescheduled.',
+                'greeting' => "Hello {$patientName},",
+                'intro' => "Your appointment at <strong style=\"color: #0F3E38; font-weight: 600;\">{$escapedClinic}</strong> has been updated to a new date and time.",
+                'card_title' => 'Updated appointment details',
+                'meta_columns' => [
+                    ['label' => 'STATUS', 'value' => 'Rescheduled', 'is_pill' => true],
+                    ['label' => 'SERVICE', 'value' => $serviceName],
+                    ['label' => 'NEW SCHEDULE', 'value' => "{$dateStr} · {$timeStr}"],
+                ],
+                'footer_question' => 'Does this new time work for you?',
+            ],
+            'appointment_completed' => [
+                'badge_text' => 'POST-VISIT CARE',
+                'headline' => 'Thank you for<br />visiting us.',
+                'greeting' => "Hello {$patientName},",
+                'intro' => "Thank you for trusting <strong style=\"color: #0F3E38; font-weight: 600;\">{$escapedClinic}</strong> with your dental care today.",
+                'card_title' => 'Visit summary',
+                'meta_columns' => [
+                    ['label' => 'STATUS', 'value' => 'Completed', 'is_pill' => true],
+                    ['label' => 'TREATMENT', 'value' => $serviceName],
+                    ['label' => 'VISIT DATE', 'value' => $dateStr],
+                ],
+                'footer_question' => 'Questions about post-visit care?',
+            ],
+            'appointment_reminder' => [
+                'badge_text' => 'APPOINTMENT REMINDER',
+                'headline' => 'See you<br />tomorrow.',
+                'greeting' => "Hello {$patientName},",
+                'intro' => "This is a friendly reminder of your upcoming dental visit at <strong style=\"color: #0F3E38; font-weight: 600;\">{$escapedClinic}</strong>.",
+                'card_title' => 'Upcoming visit details',
+                'meta_columns' => [
+                    ['label' => 'STATUS', 'value' => 'Upcoming', 'is_pill' => true],
+                    ['label' => 'SERVICE', 'value' => $serviceName],
+                    ['label' => 'SCHEDULE', 'value' => "{$dateStr} · {$timeStr}"],
+                ],
+                'footer_question' => 'Need to adjust your appointment?',
+            ],
+            default => [
+                'badge_text' => 'CLINIC NOTIFICATION',
+                'headline' => 'Clinic<br />update.',
+                'greeting' => "Hello {$patientName},",
+                'card_title' => 'Message details',
+                'footer_question' => 'Questions about this message?',
+            ],
+        };
+
         return [
             'subject' => $this->parseTemplate($subject, $clinic, $patient, $appointment, $extraData),
             'body' => $this->parseTemplate($bodyTemplate, $clinic, $patient, $appointment, $extraData),
+            'meta' => $meta,
         ];
     }
 
@@ -323,15 +420,15 @@ class WorkflowAutomationService
         $ref = $appointment?->reference_number ?? ($extraData['reference'] ?? 'REF-' . strtoupper(substr(md5(time()), 0, 6)));
         $reason = $appointment?->cancellation_reason ?? ($extraData['reason'] ?? 'Schedule adjustment');
         $replacements = [
-            '{patient_name}' => $patient->full_name ?? 'Valued Patient',
-            '{clinic_name}' => $clinic->clinic_name,
-            '{date}' => $dateStr,
-            '{time}' => $timeStr,
-            '{service_name}' => $serviceName,
-            '{reference}' => $ref,
-            '{reason}' => $reason ? "Reason: {$reason}." : "",
-            '{clinic_phone}' => $clinic->contact_number ?? 'our clinic desk',
-            '{clinic_address}' => $clinic->address ?? 'our clinic location',
+            '{patient_name}' => e($patient->full_name ?? 'Valued Patient'),
+            '{clinic_name}' => e($clinic->clinic_name),
+            '{date}' => e($dateStr),
+            '{time}' => e($timeStr),
+            '{service_name}' => e($serviceName),
+            '{reference}' => e($ref),
+            '{reason}' => $reason ? 'Reason: ' . e($reason) . '.' : '',
+            '{clinic_phone}' => e($clinic->contact_number ?? 'our clinic desk'),
+            '{clinic_address}' => e($clinic->address ?? 'our clinic location'),
             '{queue_number}' => '',
         ];
 

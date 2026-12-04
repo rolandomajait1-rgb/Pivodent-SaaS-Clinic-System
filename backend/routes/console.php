@@ -16,3 +16,6 @@ Schedule::command('app:send-appointment-reminders')->hourly();
 
 // Keep calendar slots rolling 30 days ahead daily
 Schedule::command('slots:generate')->dailyAt('00:01');
+
+// Automatically expire clinics whose free trial window has ended
+Schedule::command('clinics:expire-trials')->dailyAt('00:05');
