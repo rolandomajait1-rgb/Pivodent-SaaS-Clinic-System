@@ -20,6 +20,9 @@ class WebviewController extends Controller
     public function showCalendar(Request $request, string $sessionId)
     {
         $session = ChatSession::where('session_id', $sessionId)->firstOrFail();
+        if ($session->isExpired()) {
+            abort(410, 'This booking session has expired. Please request a new link in Messenger.');
+        }
         $clinic  = $session->clinic;
 
         // Fetch available slots for up to 180 days (allowing distant months like December)
@@ -71,12 +74,17 @@ class WebviewController extends Controller
     public function submitCalendar(Request $request)
     {
         $request->validate([
-            'session_id' => 'required|string',
-            'date'       => 'required|date_format:Y-m-d',
+            'session_id' => 'required|string|max:128',
+            'date'       => 'required|date_format:Y-m-d|after_or_equal:today',
             'time'       => 'required|date_format:H:i',
         ]);
 
         $session     = ChatSession::where('session_id', $request->session_id)->firstOrFail();
+        if ($session->isExpired()) {
+            return response()->json([
+                'error' => 'This booking session has expired. Please request a new link in Messenger.',
+            ], 410);
+        }
         $clinic      = $session->clinic;
         $integration = $clinic->fbPageIntegration;
 
@@ -110,6 +118,9 @@ class WebviewController extends Controller
     public function showPatientPortal(string $sessionId)
     {
         $session = ChatSession::where('session_id', $sessionId)->firstOrFail();
+        if ($session->isExpired()) {
+            abort(410, 'This patient portal session has expired. Please request a new link in Messenger.');
+        }
         $clinic  = $session->clinic;
 
         if (!$session->patient_id) {

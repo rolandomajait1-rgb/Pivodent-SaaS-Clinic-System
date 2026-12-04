@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\{Clinic, Patient, Appointment, CalendarSlot, DentalService};
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use App\Services\AuditLogger;
 
 class PublicClinicController extends Controller
@@ -16,23 +18,56 @@ class PublicClinicController extends Controller
      */
     protected function findClinic($clinicSlug)
     {
-        $clinic = Clinic::where('id', $clinicSlug)
-            ->orWhereHas('tenant', function ($q) use ($clinicSlug) {
-                $q->where('subdomain', $clinicSlug);
-            })
-            ->first();
-
-        if (!$clinic) {
-            $clinic = Clinic::all()->first(function ($c) use ($clinicSlug) {
-                return Str::slug($c->clinic_name) === $clinicSlug;
+        $slugStr = (string) $clinicSlug;
+        $query = Clinic::query();
+        if (ctype_digit($slugStr)) {
+            $query->where('id', (int) $slugStr);
+        } else {
+            $query->whereHas('tenant', function ($q) use ($slugStr) {
+                $q->where('subdomain', $slugStr);
             });
         }
 
-        if (!$clinic) {
-            $clinic = Clinic::first();
+        $clinic = $query->first();
+
+        if (!$clinic && !ctype_digit($slugStr)) {
+            $match = Clinic::select(['id', 'clinic_name'])
+                ->cursor()
+                ->first(fn ($c) => Str::slug($c->clinic_name) === $slugStr);
+            if ($match) {
+                $clinic = Clinic::find($match->id);
+            }
         }
 
         return $clinic;
+    }
+
+    /**
+     * Block public booking access if clinic does not exist or is suspended, expired, or pending approval.
+     */
+    protected function ensureClinicPubliclyAvailable(?Clinic $clinic)
+    {
+        if (!$clinic) {
+            return response()->json(['error' => 'Clinic not found'], 404);
+        }
+
+        $status = strtolower((string) $clinic->status);
+        if (in_array($status, ['suspended', 'expired', 'pending', 'deleted', 'cancelled'], true)) {
+            $msg = match ($status) {
+                'suspended' => 'This clinic is currently suspended and unavailable for online booking.',
+                'expired' => 'This clinic subscription has expired and online booking is temporarily unavailable.',
+                'pending' => 'This clinic is pending activation and is not yet accepting online bookings.',
+                default => 'This clinic is currently unavailable for online booking.',
+            };
+
+            return response()->json([
+                'error' => $msg,
+                'message' => $msg,
+                'clinic_status' => $status,
+            ], 403);
+        }
+
+        return null;
     }
 
     /**
@@ -42,8 +77,8 @@ class PublicClinicController extends Controller
     {
         $clinic = $this->findClinic($clinicSlug);
 
-        if (!$clinic) {
-            return response()->json(['error' => 'Clinic not found'], 404);
+        if ($blocked = $this->ensureClinicPubliclyAvailable($clinic)) {
+            return $blocked;
         }
 
         $services = $clinic->services()
@@ -263,9 +298,35 @@ class PublicClinicController extends Controller
     {
         $clinic = $this->findClinic($clinicSlug);
 
-        if (!$clinic) {
-            return response()->json(['error' => 'Clinic not found'], 404);
+        if ($blocked = $this->ensureClinicPubliclyAvailable($clinic)) {
+            return $blocked;
         }
+
+        $request->validate([
+            'month' => [
+                'nullable',
+                'string',
+                'max:20',
+                function ($attribute, $value, $fail) {
+                    $trimmed = trim((string) $value);
+                    if (preg_match('/^\d{4}-(\d{1,2})$/', $trimmed, $m)) {
+                        $monthNum = (int) $m[1];
+                        if ($monthNum < 1 || $monthNum > 12) {
+                            $fail('The month must be a valid YYYY-MM value.');
+                        }
+                        return;
+                    }
+                    try {
+                        Carbon::parse($trimmed);
+                    } catch (\Throwable $e) {
+                        $fail('The month must be a valid date or YYYY-MM value.');
+                    }
+                },
+            ],
+            'date' => 'nullable|date',
+            'start_date' => 'nullable|date',
+            'end_date' => 'nullable|date|after_or_equal:start_date',
+        ]);
 
         [$policyStartDate, $policyEndDate, $allowSameDay, $advanceDays] = $this->getPolicyDateRange($clinic);
 
@@ -305,8 +366,14 @@ class PublicClinicController extends Controller
                 $endDate = $policyStartDate->copy()->addDays(90)->min($policyEndDate);
             }
         } else {
-            // Default initial load: next 90 days (covers current and next 2-3 months)
-            $endDate = $policyStartDate->copy()->addDays(90)->min($policyEndDate);
+            // Default initial load: next 60 days
+            $endDate = $policyStartDate->copy()->addDays(60)->min($policyEndDate);
+        }
+
+        // Cap date span to max 60 days per request to prevent DoS / OOM
+        $maxAllowedEnd = $startDate->copy()->addDays(60);
+        if ($endDate->gt($maxAllowedEnd)) {
+            $endDate = $maxAllowedEnd;
         }
 
         if ($startDate->lte($endDate)) {
@@ -351,28 +418,37 @@ class PublicClinicController extends Controller
     {
         $clinic = $this->findClinic($clinicSlug);
 
-        if (!$clinic) {
-            return response()->json(['error' => 'Clinic not found'], 404);
+        if ($blocked = $this->ensureClinicPubliclyAvailable($clinic)) {
+            return $blocked;
         }
 
         $validated = $request->validate([
-            'service_id' => 'required|exists:dental_services,id',
+            'service_id' => [
+                'required',
+                Rule::exists('dental_services', 'id')
+                    ->where('clinic_id', $clinic->id)
+                    ->where('is_active', true),
+            ],
             'date' => 'required|date_format:Y-m-d',
             'time' => 'required|date_format:H:i',
             'name' => 'required|string|max:255',
-            'contact' => 'required|string',
-            'email' => 'nullable|email',
-            'address' => 'required|string',
+            'contact' => 'required|string|max:50',
+            'email' => 'nullable|email|max:255',
+            'address' => 'required|string|max:500',
             'age' => 'required|integer|min:1|max:120',
-            'medical_history' => 'nullable|string',
-            'reason' => 'required|string',
-            'birth_date' => 'nullable|string',
-            'nationality' => 'nullable|string',
-            'occupation' => 'nullable|string',
-            'insurance' => 'nullable|string',
-            'referral' => 'nullable|string',
-            'dental_history' => 'nullable|string',
-            'dentist_name' => 'nullable|string',
+            'medical_history' => 'nullable|string|max:2000',
+            'reason' => 'required|string|max:1000',
+            'birth_date' => 'nullable|date|before_or_equal:today',
+            'nationality' => 'nullable|string|max:100',
+            'occupation' => 'nullable|string|max:150',
+            'insurance' => 'nullable|string|max:255',
+            'referral' => 'nullable|string|max:255',
+            'dental_history' => 'nullable|string|max:2000',
+            'dentist_name' => 'nullable|string|max:255',
+            'emergency_contact_name' => 'nullable|string|max:255',
+            'emergency_contact_phone' => 'nullable|string|max:50',
+            'sender_id' => 'nullable|string|max:64',
+            'psid' => 'nullable|string|max:64',
         ]);
 
         $formattedTime = Carbon::parse($validated['time'])->format('H:i:s');
@@ -418,12 +494,12 @@ class PublicClinicController extends Controller
             $bookingResult = DB::transaction(function () use ($clinic, $validated, $formattedTime, $request, $patientNotes, $dentistName) {
                 // Check SaaS subscription plan monthly appointment limit
                 $plan = $clinic->subscription?->plan;
-                if ($plan && $plan->max_appointments_per_month) {
+                if ($plan && $plan->appointment_limit) {
                     $monthCount = Appointment::where('clinic_id', $clinic->id)
                         ->whereMonth('appointment_date', Carbon::parse($validated['date'])->month)
                         ->whereYear('appointment_date', Carbon::parse($validated['date'])->year)
                         ->count();
-                    if ($monthCount >= $plan->max_appointments_per_month) {
+                    if ($monthCount >= $plan->appointment_limit) {
                         return ['error' => 'PLAN_LIMIT_EXCEEDED'];
                     }
                 }
@@ -475,7 +551,7 @@ class PublicClinicController extends Controller
                     ->where('contact_number', $validated['contact'])
                     ->first();
 
-                $senderId = $request->input('sender_id') ?: $request->input('psid');
+                $senderId = $validated['sender_id'] ?? $validated['psid'] ?? null;
 
                 if (!$patient) {
                     $patient = Patient::create([
@@ -486,22 +562,28 @@ class PublicClinicController extends Controller
                         'contact_number' => $validated['contact'],
                         'address' => $validated['address'],
                         'age' => $validated['age'],
-                        'birth_date' => $request->input('birth_date') ? Carbon::parse($request->input('birth_date')) : null,
+                        'birth_date' => !empty($validated['birth_date']) ? Carbon::parse($validated['birth_date']) : null,
                         'medical_history' => !empty($validated['medical_history']) ? $validated['medical_history'] : 'None',
                         'notes' => $patientNotes,
                     ]);
                 } else {
-                    $updateData = ['notes' => $patientNotes];
-                    if ($senderId) {
-                        $updateData['fb_messenger_id'] = $senderId;
+                    $updateData = [];
+                    if ($patientNotes !== '') {
+                        $existingNotes = trim((string) ($patient->notes ?? ''));
+                        $updateData['notes'] = $existingNotes !== ''
+                            ? $existingNotes . "\n---\n" . $patientNotes
+                            : $patientNotes;
                     }
-                    if (isset($validated['email'])) {
+                    // Security: Never bind an unverified fb_messenger_id onto an existing patient matched only by phone.
+                    if (!empty($validated['email']) && empty($patient->email)) {
                         $updateData['email'] = $validated['email'];
                     }
-                    if ($request->input('birth_date')) {
-                        $updateData['birth_date'] = Carbon::parse($request->input('birth_date'));
+                    if (!empty($validated['birth_date']) && empty($patient->birth_date)) {
+                        $updateData['birth_date'] = Carbon::parse($validated['birth_date']);
                     }
-                    $patient->update($updateData);
+                    if (!empty($updateData)) {
+                        $patient->update($updateData);
+                    }
                 }
 
                 $dentistName = $request->input('dentist_name') ?: 'Dr. James Kim';
@@ -540,6 +622,10 @@ class PublicClinicController extends Controller
                     'appointment' => $appointment,
                 ];
             });
+        } catch (UniqueConstraintViolationException $e) {
+            return response()->json([
+                'error' => 'This slot was just booked by another patient. Please choose another time slot.'
+            ], 409);
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\Log::error('Public booking transaction error: ' . $e->getMessage());
             return response()->json([
@@ -606,8 +692,8 @@ class PublicClinicController extends Controller
     {
         $clinic = $this->findClinic($clinicSlug);
 
-        if (!$clinic) {
-            return response()->json(['error' => 'Clinic not found'], 404);
+        if ($blocked = $this->ensureClinicPubliclyAvailable($clinic)) {
+            return $blocked;
         }
 
         $faqs = \App\Models\ClinicFaq::where('clinic_id', $clinic->id)
@@ -684,85 +770,22 @@ class PublicClinicController extends Controller
     {
         $clinic = $this->findClinic($clinicSlug);
 
-        if (!$clinic) {
-            return response()->json(['error' => 'Clinic not found'], 404);
+        if ($blocked = $this->ensureClinicPubliclyAvailable($clinic)) {
+            return $blocked;
         }
 
-        $query = $request->query('query') ?? $request->query('reference');
+        $validatedQuery = $request->validate([
+            'query' => 'nullable|string|max:100',
+            'reference' => 'nullable|string|max:100',
+        ]);
+
+        $query = $validatedQuery['query'] ?? $validatedQuery['reference'] ?? null;
 
         if (empty($query)) {
             return response()->json(['error' => 'Reference number or contact number is required'], 400);
         }
 
         $cleanQuery = trim($query);
-        $lowerQuery = strtolower($cleanQuery);
-
-        $mockPatients = [
-            'p-001' => [
-                'id' => 'P-001',
-                'full_name' => 'Evelyn Hughes',
-                'dob' => '1996-07-21',
-                'age' => 30,
-                'nationality' => 'Filipino',
-                'occupation' => 'UI/UX Designer',
-                'address' => '123 Dental Avenue, Makati City',
-                'contact' => '0917-555-0101',
-                'email' => 'evelyn.hughes@example.com',
-                'insurance' => 'Maxicare',
-                'referral' => 'Friend recommendation',
-                'reason' => 'Routine dental cleaning and checkup',
-            ],
-            'p-002' => [
-                'id' => 'P-002',
-                'full_name' => 'Maria Santos',
-                'dob' => '1992-03-15',
-                'age' => 34,
-                'nationality' => 'Filipino',
-                'occupation' => 'Accountant',
-                'address' => '456 Ayala Avenue, Makati City',
-                'contact' => '0918-555-0202',
-                'email' => 'maria.santos@example.com',
-                'insurance' => 'Intellicare',
-                'referral' => 'Facebook page',
-                'reason' => 'Tooth sensitivity on upper right molar',
-            ],
-            'p-003' => [
-                'id' => 'P-003',
-                'full_name' => 'Juan Dela Cruz',
-                'dob' => '1988-11-04',
-                'age' => 38,
-                'nationality' => 'Filipino',
-                'occupation' => 'Architect',
-                'address' => '789 Buendia Avenue, Pasig City',
-                'contact' => '0919-555-0303',
-                'email' => 'juan.delacruz@example.com',
-                'insurance' => 'PhilHealth',
-                'referral' => 'Google search',
-                'reason' => 'Consultation for orthodontic braces',
-            ],
-            'p-004' => [
-                'id' => 'P-004',
-                'full_name' => 'Sofia Reyes',
-                'dob' => '2000-09-12',
-                'age' => 26,
-                'nationality' => 'Filipino',
-                'occupation' => 'Marketing Specialist',
-                'address' => '101 BGC, Taguig City',
-                'contact' => '0920-555-0404',
-                'email' => 'sofia.reyes@example.com',
-                'insurance' => 'None',
-                'referral' => 'Walk-in referral',
-                'reason' => 'Comprehensive checkup and teeth whitening',
-            ],
-        ];
-
-        if (isset($mockPatients[$lowerQuery])) {
-            return response()->json([
-                'patient_found' => true,
-                'patient' => $mockPatients[$lowerQuery],
-                'appointments' => [],
-            ]);
-        }
 
         $appointments = Appointment::where('clinic_id', $clinic->id)
             ->where(function ($q) use ($cleanQuery) {
@@ -779,7 +802,7 @@ class PublicClinicController extends Controller
         $results = $appointments->map(function ($appt) use ($clinic) {
             // Count serving/pending ahead of this appointment today
             $aheadCount = 0;
-            if (in_array(strtolower($appt->status), ['pending', 'approved', 'confirmed'])) {
+            if ($appt->queue_number !== null && in_array(strtolower($appt->status), ['pending', 'approved', 'confirmed'])) {
                 $aheadCount = Appointment::where('clinic_id', $clinic->id)
                     ->whereDate('appointment_date', $appt->appointment_date)
                     ->whereIn('status', ['pending', 'approved', 'confirmed', 'Serving', 'in_progress'])
@@ -799,8 +822,9 @@ class PublicClinicController extends Controller
                 'cancellation_reason' => $appt->cancellation_reason,
                 'patient' => [
                     'full_name' => $appt->patient->full_name ?? 'N/A',
-                    'contact_number' => $appt->patient->contact_number ?? 'N/A',
-                    'email' => $appt->patient->email ?? null,
+                    'contact_number' => ($rawContact = $appt->patient->contact_number ?? '')
+                        ? str_repeat('*', max(0, strlen($rawContact) - 4)) . substr($rawContact, -4)
+                        : 'N/A',
                 ],
                 'service' => [
                     'service_name' => $appt->service->service_name ?? 'Dental Service',
@@ -820,14 +844,14 @@ class PublicClinicController extends Controller
     {
         $clinic = $this->findClinic($clinicSlug);
 
-        if (!$clinic) {
-            return response()->json(['error' => 'Clinic not found'], 404);
+        if ($blocked = $this->ensureClinicPubliclyAvailable($clinic)) {
+            return $blocked;
         }
 
         $validated = $request->validate([
-            'reference_number' => 'required|string',
-            'contact_number' => 'required|string',
-            'reason' => 'nullable|string',
+            'reference_number' => 'required|string|max:64',
+            'contact_number' => 'required|string|max:50',
+            'reason' => 'nullable|string|max:500',
         ]);
 
         $appointment = Appointment::where('clinic_id', $clinic->id)
@@ -893,11 +917,16 @@ class PublicClinicController extends Controller
     public function endConversation($clinicSlug, Request $request)
     {
         $clinic = $this->findClinic($clinicSlug);
-        if (!$clinic) {
-            return response()->json(['error' => 'Clinic not found'], 404);
+        if ($blocked = $this->ensureClinicPubliclyAvailable($clinic)) {
+            return $blocked;
         }
 
-        $senderId = $request->input('sender_id') ?: $request->input('psid');
+        $validated = $request->validate([
+            'sender_id' => 'nullable|string|max:64',
+            'psid' => 'nullable|string|max:64',
+        ]);
+
+        $senderId = $validated['sender_id'] ?? $validated['psid'] ?? null;
         if ($senderId) {
             $integration = $clinic->fbPageIntegration()->where('is_active', true)->latest()->first() ?? $clinic->fbPageIntegration;
 
