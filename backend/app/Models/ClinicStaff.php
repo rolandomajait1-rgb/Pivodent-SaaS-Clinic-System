@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,7 +13,7 @@ use App\Traits\BelongsToClinic;
 
 class ClinicStaff extends Authenticatable
 {
-    use HasFactory, Notifiable, HasApiTokens, BelongsToClinic;
+    use HasFactory, Notifiable, HasApiTokens, BelongsToClinic, SoftDeletes;
 
     protected $table = 'clinic_staff';
 
@@ -20,12 +21,14 @@ class ClinicStaff extends Authenticatable
         'clinic_id',
         'name',
         'email',
+        'pending_email',
         'password',
         'role',
         'permissions',
         'is_active',
         'email_verified_at',
         'verification_token',
+        'verification_token_expires_at',
         'invite_token',
         'invite_expires_at',
     ];
@@ -41,6 +44,7 @@ class ClinicStaff extends Authenticatable
         'permissions' => 'array',
         'is_active' => 'boolean',
         'email_verified_at' => 'datetime',
+        'verification_token_expires_at' => 'datetime',
         'invite_expires_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
@@ -80,10 +84,24 @@ class ClinicStaff extends Authenticatable
     }
 
     /**
+     * Check if staff is a restricted admin
+     */
+    public function isRestrictedAdmin(): bool
+    {
+        $title = strtolower((string) ($this->permissions['role_title'] ?? ''));
+
+        return $this->role === 'restricted' || str_contains($title, 'restricted');
+    }
+
+    /**
      * Check if staff is admin
      */
     public function isAdmin(): bool
     {
+        if ($this->isRestrictedAdmin()) {
+            return false;
+        }
+
         return in_array($this->role, ['owner', 'admin']);
     }
 

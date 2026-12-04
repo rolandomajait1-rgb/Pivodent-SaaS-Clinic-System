@@ -39,6 +39,11 @@ class Clinic extends Model
         'deleted_at' => 'datetime',
     ];
 
+    protected $appends = [
+        'slug',
+        'public_booking_url',
+    ];
+
     /**
      * Get the tenant that owns the clinic.
      */
@@ -61,8 +66,10 @@ class Clinic extends Model
     public function activeSubscription(): HasOne
     {
         return $this->hasOne(Subscription::class)
-            ->where('status', 'active')
-            ->orWhere('status', 'trial');
+            ->where(function ($q) {
+                $q->where('status', 'active')
+                  ->orWhere('status', 'trial');
+            });
     }
 
     /**
@@ -126,8 +133,46 @@ class Clinic extends Model
      */
     public function hasActiveSubscription(): bool
     {
-        // The system is currently free for all clinics during the beta release.
+        if (!$this->isActive()) {
+            return false;
+        }
+
+        $subscription = $this->subscription()->first();
+        if (!$subscription) {
+            return false;
+        }
+
+        if (!in_array($subscription->status, ['active', 'trial'], true)) {
+            return false;
+        }
+
+        if ($subscription->status === 'trial' && $subscription->trial_ends_at && $subscription->trial_ends_at->isPast()) {
+            return false;
+        }
+
+        if ($subscription->end_date && $subscription->end_date->isPast()) {
+            return false;
+        }
+
         return true;
+    }
+
+    /**
+     * Redact sensitive SMTP credentials when serializing clinic data to JSON/arrays.
+     */
+    public function toArray(): array
+    {
+        $array = parent::toArray();
+
+        if (isset($array['notification_settings']) && is_array($array['notification_settings'])) {
+            $hasSmtpPassword = !empty($array['notification_settings']['smtp_password']);
+            unset($array['notification_settings']['smtp_password']);
+            if ($hasSmtpPassword) {
+                $array['notification_settings']['has_smtp_password'] = true;
+            }
+        }
+
+        return $array;
     }
 
     /**
@@ -139,11 +184,19 @@ class Clinic extends Model
     }
 
     /**
+     * Get public booking URL attribute for JSON serialization.
+     */
+    public function getPublicBookingUrlAttribute(): string
+    {
+        return $this->getPublicBookingUrl();
+    }
+
+    /**
      * Get the full public booking URL for this clinic.
      */
     public function getPublicBookingUrl(): string
     {
-        $baseUrl = config('app.frontend_url') ?: env('FRONTEND_URL');
+        $baseUrl = config('app.frontend_url');
 
         // If frontend_url is not set or points to localhost, but app.url is an HTTPS public URL (e.g. ngrok/production),
         // use app.url so external mobile Messenger users can reach the portal.

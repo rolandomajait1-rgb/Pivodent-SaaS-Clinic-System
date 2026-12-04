@@ -128,7 +128,7 @@ class Appointment extends Model
         return match ($value) {
             'pending' => 'Pending',
             'confirmed' => 'Approved',
-            'checked_in' => 'Approved',
+            'checked_in' => 'Waiting',
             'in_progress' => 'Serving',
             'completed' => 'Completed',
             'cancelled' => 'Cancelled',
@@ -145,6 +145,7 @@ class Appointment extends Model
         $this->attributes['status'] = match ($value) {
             'Pending', 'pending' => 'pending',
             'Approved', 'approved' => 'confirmed',
+            'Waiting', 'waiting', 'checked_in' => 'checked_in',
             'Serving', 'serving' => 'in_progress',
             'Completed', 'completed' => 'completed',
             'Cancelled', 'cancelled' => 'cancelled',

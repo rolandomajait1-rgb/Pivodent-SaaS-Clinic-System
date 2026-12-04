@@ -74,14 +74,22 @@ class ChatSession extends Model
     }
 
     /**
-     * Clear context (keeps patient_id and dpa_agreed so users aren't forced to re-agree on menu restart)
+     * Clear context (keeps patient_id, dpa_agreed, and chat_history so users aren't forced to re-agree and chat logs persist)
      */
     public function clearContext(): void
     {
         $dpaAgreed = $this->getContext('dpa_agreed', false);
+        $chatHistory = $this->getContext('chat_history', []);
+        $resolved = $this->getContext('resolved', false);
         $newContext = [];
         if ($dpaAgreed) {
             $newContext['dpa_agreed'] = true;
+        }
+        if (!empty($chatHistory)) {
+            $newContext['chat_history'] = $chatHistory;
+        }
+        if ($resolved) {
+            $newContext['resolved'] = true;
         }
 
         $this->update([

@@ -31,6 +31,42 @@ class SubscriptionPlan extends Model
     ];
 
     /**
+     * Normalize features attribute so double-encoded JSON strings or key-value objects
+     * are always returned as a clean array of strings.
+     */
+    public function getFeaturesAttribute($value): array
+    {
+        $decoded = $value;
+        if (is_string($decoded)) {
+            $decoded = json_decode($decoded, true);
+            if (is_string($decoded)) {
+                $decoded = json_decode($decoded, true);
+            }
+        }
+
+        if (!is_array($decoded)) {
+            return [];
+        }
+
+        // If it's a sequential list of strings, return as-is
+        if (array_is_list($decoded)) {
+            return array_values(array_filter(array_map('strval', $decoded)));
+        }
+
+        // If it's an associative key-value object (e.g. dentists_text, pdf_export), flatten to readable strings
+        $list = [];
+        foreach ($decoded as $key => $val) {
+            if (is_string($val) && trim($val) !== '') {
+                $list[] = trim($val);
+            } elseif ($val === true) {
+                $list[] = str_replace('_', ' ', (string) $key);
+            }
+        }
+
+        return $list;
+    }
+
+    /**
      * Get the subscriptions for the plan.
      */
     public function subscriptions(): HasMany
@@ -51,6 +87,7 @@ class SubscriptionPlan extends Model
      */
     public function hasFeature(string $feature): bool
     {
-        return in_array($feature, $this->features ?? []);
+        $features = $this->features ?? [];
+        return in_array($feature, $features, true) || array_key_exists($feature, $features);
     }
 }
