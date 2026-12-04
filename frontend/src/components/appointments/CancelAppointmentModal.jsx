@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 
 const REASON_OPTIONS = [
   'Patient requested cancellation',
@@ -10,7 +10,12 @@ const REASON_OPTIONS = [
   'Other reason',
 ];
 
-export default function CancelAppointmentModal({
+export default function CancelAppointmentModal(props) {
+  if (!props.isOpen || !props.appointment) return null;
+  return <CancelAppointmentModalContent key={props.appointment.id ?? 'open'} {...props} />;
+}
+
+function CancelAppointmentModalContent({
   appointment,
   isOpen,
   onClose,
@@ -19,14 +24,6 @@ export default function CancelAppointmentModal({
 }) {
   const [selectedReason, setSelectedReason] = useState('');
   const [customReason, setCustomReason] = useState('');
-
-  // Reset form whenever a new appointment opens
-  useEffect(() => {
-    if (isOpen) {
-      setSelectedReason('');
-      setCustomReason('');
-    }
-  }, [isOpen, appointment]);
 
   // Handle ESC key press
   useEffect(() => {
@@ -40,8 +37,6 @@ export default function CancelAppointmentModal({
     }
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isSubmitting, onClose]);
-
-  if (!isOpen || !appointment) return null;
 
   // Extract patient details
   const patientName =

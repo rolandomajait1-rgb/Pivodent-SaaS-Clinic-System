@@ -1,9 +1,8 @@
-import React from 'react';
-
 export default function AppointmentDetailsModal({
   appointment,
   isOpen,
   onClose,
+  onApprove,
   onCheckIn,
   onReschedule,
   onCancel,
@@ -153,7 +152,7 @@ export default function AppointmentDetailsModal({
                   onClick={() => onViewPatient(appointment.patient || appointment)}
                   className="text-[11px] text-[#1A8A7A] hover:underline font-semibold cursor-pointer ml-2"
                 >
-                  View chart →
+                  View chart &rarr;
                 </button>
               )}
             </div>
@@ -338,12 +337,44 @@ export default function AppointmentDetailsModal({
           </div>
         </div>
 
-        {/* Primary Action Button: Check in */}
+        {/* Primary Action Buttons: Approve (if Pending) + Check in / Complete */}
         <div
           className="w-full flex items-center justify-start gap-[7.5px]"
           style={{ paddingLeft: 10, paddingRight: 10, marginBottom: 7.5 }}
         >
+          {(status || '').toLowerCase() === 'pending' && onApprove && (
+            <button
+              type="button"
+              onClick={() => onApprove(appointment)}
+              className="flex-1 flex justify-center items-center gap-[8px] rounded-[10px] transition-colors cursor-pointer hover:bg-[#157567]"
+              style={{
+                paddingLeft: 15,
+                paddingRight: 15,
+                paddingTop: 10,
+                paddingBottom: 10,
+                background: '#1A8A7A',
+                border: 'none',
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M13.33 4L6 11.33L2.67 8" stroke="white" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span
+                style={{
+                  color: 'white',
+                  fontSize: 14,
+                  fontFamily: "'Work Sans', sans-serif",
+                  fontWeight: '700',
+                  lineHeight: '20px',
+                }}
+              >
+                Approve
+              </span>
+            </button>
+          )}
+
           <button
+            type="button"
             onClick={() => onCheckIn && onCheckIn(appointment)}
             className="flex-1 flex justify-center items-center gap-[10px] rounded-[10px] transition-colors cursor-pointer hover:bg-[#154E46]"
             style={{
@@ -368,7 +399,7 @@ export default function AppointmentDetailsModal({
                 wordWrap: 'break-word',
               }}
             >
-              Check in
+              {(status || '').toLowerCase() === 'serving' ? 'Complete' : 'Check in'}
             </span>
           </button>
         </div>
