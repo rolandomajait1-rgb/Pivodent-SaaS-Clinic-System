@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\{Clinic, ClinicStaff};
 use App\Services\{AuditLogger, MailService};
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class StaffController extends Controller
 {
@@ -21,6 +23,13 @@ class StaffController extends Controller
         $clinicId = $request->user()->clinic_id;
         if (!$clinicId) {
             return response()->json(['success' => false, 'message' => 'Unauthorized: User has no associated clinic.'], 403);
+        }
+
+        if (Gate::has('manage-staff') && !Gate::allows('manage-staff')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Only clinic owners and administrators can view staff.'
+            ], 403);
         }
 
         $staff = ClinicStaff::where('clinic_id', $clinicId)
@@ -86,7 +95,10 @@ class StaffController extends Controller
             ]);
         }
 
-        $formatted = $staff->map(function ($s) {
+        $formatted = $staff
+            ->unique(fn ($s) => strtolower(trim((string) $s->email)))
+            ->values()
+            ->map(function ($s) use ($request) {
             $roleDisplay = $s->permissions['role_title'] ?? match (strtolower($s->role)) {
                 'owner', 'clinic owner' => 'Clinic Owner',
                 'admin' => 'Admin',
@@ -128,6 +140,13 @@ class StaffController extends Controller
         if (Gate::has('manage-staff') && !Gate::allows('manage-staff')) {
             return response()->json([
                 'success' => false,
+                'message' => 'Unauthorized: Only clinic owners and administrators can view staff.'
+            ], 403);
+        }
+
+        if (Gate::has('manage-staff') && !Gate::allows('manage-staff')) {
+            return response()->json([
+                'success' => false,
                 'message' => 'Unauthorized: Only clinic owners and administrators can add staff.'
             ], 403);
         }
@@ -135,71 +154,97 @@ class StaffController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255',
-            'role' => 'required|string',
-            'password' => 'nullable|string|min:6',
+            'role' => 'required|string|max:100',
+            'password' => 'nullable|string|min:8|max:255',
         ]);
 
         // Check subscription tier limit on staff members
         $clinic = Clinic::with('subscription.plan')->find($clinicId);
         $plan = $clinic?->subscription?->plan;
-        if ($plan && $plan->max_staff) {
+        if ($plan && $plan->staff_limit) {
             $currentCount = ClinicStaff::where('clinic_id', $clinicId)->count();
-            if ($currentCount >= $plan->max_staff) {
+            if ($currentCount >= $plan->staff_limit) {
                 return response()->json([
                     'success' => false,
-                    'message' => "Your subscription plan limit has been reached ({$plan->max_staff} staff max). Please upgrade to add more team members."
+                    'message' => "Your subscription plan limit has been reached ({$plan->staff_limit} staff max). Please upgrade to add more team members."
                 ], 403);
             }
         }
 
         // Map role to standard DB enum if needed
         $dbRole = match (strtolower($validated['role'])) {
-            'clinic owner', 'owner' => 'owner',
+            'clinic owner', 'owner', 'owner/administrator', 'owner / administrator' => 'owner',
             'dentist', 'doctor' => 'doctor',
             'admin', 'admin (restricted)', 'restricted' => 'admin',
             default => 'staff',
         };
 
+        if ($dbRole === 'owner' && !$request->user()->isOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Only a clinic owner can create another owner account.'
+            ], 403);
+        }
+
         $permissions = [
             'role_title' => $validated['role'],
         ];
 
-        // Check if email already exists
-        $existing = ClinicStaff::where('email', $validated['email'])->first();
-        if ($existing) {
-            return response()->json([
-                'success' => false,
-                'message' => 'A staff member or user with this email address already exists.',
-            ], 422);
-        }
-
+        $normalizedEmail = strtolower(trim($validated['email']));
         $inviteToken = Str::random(40);
+        $hashedInviteToken = hash('sha256', $inviteToken);
         $inviteExpiresAt = now()->addHours(48);
 
-        $staff = ClinicStaff::create([
-            'clinic_id'         => $clinicId,
-            'name'              => $validated['name'],
-            'email'             => $validated['email'],
-            'password'          => Hash::make($validated['password'] ?? Str::random(16)),
-            'role'              => $dbRole,
-            'permissions'       => $permissions,
-            'is_active'         => true,
-            'invite_token'      => $inviteToken,
-            'invite_expires_at' => $inviteExpiresAt,
-            'email_verified_at' => !empty($validated['password']) ? now() : null,
-        ]);
+        // Check if email already exists globally (case-insensitive, across all clinics)
+        $existing = ClinicStaff::withoutGlobalScopes()
+            ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+            ->first();
+        if ($existing) {
+            if ((int) $existing->clinic_id === (int) $clinicId && ($existing->isInvitationPending() || !$existing->email_verified_at)) {
+                // Re-use and refresh existing pending invitation instead of duplicating the staff record
+                $existing->update([
+                    'name'              => trim($validated['name']),
+                    'email'             => $normalizedEmail,
+                    'role'              => $dbRole,
+                    'permissions'       => $permissions,
+                    'is_active'         => true,
+                    'invite_token'      => $hashedInviteToken,
+                    'invite_expires_at' => $inviteExpiresAt,
+                ]);
+                $staff = $existing;
+            } else {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'A staff member or user with this email address already exists.',
+                ], 422);
+            }
+        } else {
+            $staff = ClinicStaff::create([
+                'clinic_id'         => $clinicId,
+                'name'              => trim($validated['name']),
+                'email'             => $normalizedEmail,
+                'password'          => Hash::make($validated['password'] ?? Str::random(16)),
+                'role'              => $dbRole,
+                'permissions'       => $permissions,
+                'is_active'         => true,
+                'invite_token'      => $hashedInviteToken,
+                'invite_expires_at' => $inviteExpiresAt,
+                'email_verified_at' => !empty($validated['password']) ? now() : null,
+            ]);
+        }
 
-        // Send invitation email with activation link
+        // Send customized, high-end invitation email with activation link
+        $appBaseUrl = rtrim(config('app.frontend_url', config('app.url', 'http://localhost:5173')), '/');
+        $roleEncoded = urlencode($validated['role']);
+        $rawClinicName = $clinic ? $clinic->clinic_name : 'Pivodent Dental Clinic';
+        $clinicNameDisplay = ucwords(strtolower($rawClinicName));
+        $clinicNameEncoded = urlencode($clinicNameDisplay);
+        $staffNameEncoded = urlencode($staff->name);
+        $inviteUrl = "{$appBaseUrl}/accept-invite?token={$inviteToken}&role={$roleEncoded}&clinic={$clinicNameEncoded}&name={$staffNameEncoded}";
+
         try {
             $mailService = resolve(MailService::class);
-            $appBaseUrl = rtrim(config('app.url', 'http://localhost:5173'), '/');
-            $inviteUrl = "{$appBaseUrl}/accept-invite?token={$inviteToken}";
-            $clinicName = $clinic ? $clinic->clinic_name : 'Pivodent SaaS';
-
-            $subject = "Invitation to join {$clinicName} on Pivodent";
-            $message = "Hello {$staff->name},\n\nYou have been invited to join {$clinicName} as a {$validated['role']}.\n\nPlease click the link below to accept your invitation and configure your password:\n\n{$inviteUrl}\n\nThis invitation link will expire in 48 hours.\n\nWarm regards,\n{$clinicName} Team";
-
-            $mailService->sendClinicMail($clinic, $staff->email, $subject, $message);
+            $mailService->sendStaffInvitationEmail($clinic, $staff, $inviteUrl, $validated['role']);
         } catch (\Throwable $e) {
             Log::warning('Failed to dispatch staff invitation email: ' . $e->getMessage());
         }
@@ -226,6 +271,7 @@ class StaffController extends Controller
                 'started' => now()->format('M d, Y'),
                 'is_active' => true,
                 'invite_pending' => true,
+                'invite_url' => $inviteUrl,
             ]
         ], 201);
     }
@@ -240,56 +286,114 @@ class StaffController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized: User has no associated clinic.'], 403);
         }
 
+        if (Gate::has('manage-staff') && !Gate::allows('manage-staff')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Only clinic owners and administrators can view staff.'
+            ], 403);
+        }
+
+        $staff = ClinicStaff::where('id', $id)->where('clinic_id', $clinicId)->first();
+        if (!$staff) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Staff member not found.'
+            ], 404);
+        }
+
+        if (is_string($request->input('email'))) {
+            $request->merge(['email' => strtolower(trim($request->input('email')))]);
+        }
+
         $validated = $request->validate([
             'name'        => 'required|string|max:255',
-            'email'       => 'required|email|max:255',
-            'role'        => 'required|string',
+            'email'       => ['required', 'email', 'max:255', Rule::unique('clinic_staff', 'email')->ignore($id)],
+            'role'        => 'required|string|max:100',
             'is_active'   => 'nullable|boolean',
             'permissions' => 'nullable|array',
         ]);
 
-        $staff = ClinicStaff::where('id', $id)->where('clinic_id', $clinicId)->first();
-        if ($staff) {
-            $dbRole = match (strtolower($validated['role'])) {
-                'clinic owner', 'owner' => 'owner',
-                'dentist', 'doctor'     => 'doctor',
-                'admin', 'admin (restricted)', 'restricted' => 'admin',
-                default                 => 'staff',
-            };
-
-            $permissions = is_array($staff->permissions) ? $staff->permissions : [];
-            $permissions['role_title'] = $validated['role'];
-
-            $updateData = [
-                'name'        => $validated['name'],
-                'email'       => $validated['email'],
-                'role'        => $dbRole,
-                'permissions' => $permissions,
-            ];
-
-            if ($request->has('is_active')) {
-                $updateData['is_active'] = $request->boolean('is_active');
-            }
-
-            $staff->update($updateData);
-
-            AuditLogger::log(
-                $clinicId,
-                'update_staff',
-                'ClinicStaff',
-                $staff->id,
-                ['name' => $staff->name, 'email' => $staff->email, 'role' => $staff->role],
-                $request
-            );
+        $normalizedEmail = strtolower(trim($validated['email']));
+        $duplicateExists = ClinicStaff::withoutGlobalScopes()
+            ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+            ->where('id', '!=', $id)
+            ->exists();
+        if ($duplicateExists) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The email has already been taken.',
+                'errors'  => ['email' => ['The email has already been taken.']],
+            ], 422);
         }
+
+        if ($staff->isOwner() && !$request->user()->isOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Only a clinic owner can modify an owner account.'
+            ], 403);
+        }
+
+        $dbRole = match (strtolower($validated['role'])) {
+            'clinic owner', 'owner', 'owner/administrator', 'owner / administrator' => 'owner',
+            'dentist', 'doctor'     => 'doctor',
+            'admin', 'admin (restricted)', 'restricted' => 'admin',
+            default                 => 'staff',
+        };
+
+        if ($dbRole === 'owner' && !$request->user()->isOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Only a clinic owner can assign the owner role.'
+            ], 403);
+        }
+
+        if ($staff->id === $request->user()->id && $request->has('is_active') && !$request->boolean('is_active')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You cannot deactivate your own account.'
+            ], 403);
+        }
+
+        $permissions = is_array($staff->permissions) ? $staff->permissions : [];
+        $permissions['role_title'] = $validated['role'];
+
+        $updateData = [
+            'name'        => trim($validated['name']),
+            'email'       => $normalizedEmail,
+            'role'        => $dbRole,
+            'permissions' => $permissions,
+        ];
+
+        if ($request->has('is_active')) {
+            $isActive = $request->boolean('is_active');
+            $updateData['is_active'] = $isActive;
+            if (!$isActive) {
+                $staff->tokens()->delete();
+                DB::table('personal_access_tokens')
+                    ->where('tokenable_type', ClinicStaff::class)
+                    ->where('tokenable_id', $staff->id)
+                    ->delete();
+            }
+        }
+
+        $staff->update($updateData);
+
+        AuditLogger::log(
+            $clinicId,
+            'update_staff',
+            'ClinicStaff',
+            $staff->id,
+            ['name' => $staff->name, 'email' => $staff->email, 'role' => $staff->role],
+            $request
+        );
 
         return response()->json([
             'success' => true,
             'message' => 'Staff member updated successfully.',
             'staff' => [
-                'id'           => $id,
-                'name'         => $validated['name'],
-                'email'        => $validated['email'],
+                'id'           => $staff->id,
+                'name'         => $staff->name,
+                'email'        => $staff->email,
                 'role'         => $validated['role'],
                 'role_display' => $validated['role'],
             ],
@@ -297,7 +401,7 @@ class StaffController extends Controller
     }
 
     /**
-     * Delete a staff user
+     * Delete a staff user and immediately revoke all session/API access
      */
     public function deleteStaff(Request $request, int $id)
     {
@@ -309,26 +413,64 @@ class StaffController extends Controller
         if (Gate::has('manage-staff') && !Gate::allows('manage-staff')) {
             return response()->json([
                 'success' => false,
+                'message' => 'Unauthorized: Only clinic owners and administrators can view staff.'
+            ], 403);
+        }
+
+        if (Gate::has('manage-staff') && !Gate::allows('manage-staff')) {
+            return response()->json([
+                'success' => false,
                 'message' => 'Unauthorized: Only clinic owners and administrators can remove staff.'
             ], 403);
         }
 
         $staff = ClinicStaff::where('id', $id)->where('clinic_id', $clinicId)->first();
-        if ($staff) {
+        if (!$staff) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Staff member not found.'
+            ], 404);
+        }
+
+        // Cannot remove the primary owner or oneself
+        if ($staff->isOwner() || $staff->id === $request->user()->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot remove yourself or the primary clinic owner.'
+            ], 403);
+        }
+
+        DB::transaction(function () use ($staff, $clinicId, $request) {
+            // 1. Immediately revoke and delete all personal access tokens
+            $staff->tokens()->delete();
+            DB::table('personal_access_tokens')
+                ->where('tokenable_type', ClinicStaff::class)
+                ->where('tokenable_id', $staff->id)
+                ->delete();
+
+            // 2. Mark inactive and invalidate any pending invite
+            $staff->is_active = false;
+            $staff->invite_token = null;
+            $staff->invite_expires_at = null;
+            $staff->save();
+
+            // 3. Log audit action
             AuditLogger::log(
                 $clinicId,
                 'delete_staff',
                 'ClinicStaff',
                 $staff->id,
-                ['name' => $staff->name, 'email' => $staff->email],
+                ['name' => $staff->name, 'email' => $staff->email, 'role' => $staff->role],
                 $request
             );
+
+            // 4. Soft-delete the staff record to preserve historical FK integrity
             $staff->delete();
-        }
+        });
 
         return response()->json([
             'success' => true,
-            'message' => 'Staff member removed successfully.',
+            'message' => 'Staff member removed successfully and all dashboard access has been revoked immediately.',
         ]);
     }
 }
