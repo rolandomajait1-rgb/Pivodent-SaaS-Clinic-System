@@ -19,16 +19,13 @@ class TenantManager
 
         // 1. Check authenticated user's clinic
         if ($request->user() && isset($request->user()->clinic_id)) {
-            $clinic = Clinic::find($request->user()->clinic_id);
+            $clinicId = $request->user()->clinic_id;
+            if (is_int($clinicId) || ctype_digit((string) $clinicId)) {
+                $clinic = Clinic::find((int) $clinicId);
+            }
         }
 
-        // 2. Check X-Clinic-ID or X-Tenant-ID Header
-        if (!$clinic && ($request->header('X-Clinic-ID') || $request->header('X-Tenant-ID'))) {
-            $id = $request->header('X-Clinic-ID') ?: $request->header('X-Tenant-ID');
-            $clinic = Clinic::find($id);
-        }
-
-        // 3. Check Subdomain / Host
+        // 2. Check Subdomain / Host (unauthenticated header-based tenant switching removed)
         if (!$clinic) {
             $host = $request->getHost();
             $subdomain = explode('.', $host)[0] ?? null;
@@ -55,14 +52,19 @@ class TenantManager
     }
 
     /**
-     * Switch PostgreSQL search_path or schema if running on Postgres.
+     * Switch PostgreSQL search_path only when dedicated per-clinic schemas are explicitly enabled.
+     * By default Pivodent uses single-database row-level isolation via BelongsToClinic (`clinic_id`).
      */
     public function applyTenantSchema(Clinic $clinic): void
     {
+        if (!config('tenancy.enable_pgsql_schema_switch', false)) {
+            return;
+        }
+
         try {
             $connection = config('database.default');
             if ($connection === 'pgsql') {
-                $schemaName = 'clinic_' . $clinic->id . '_schema';
+                $schemaName = 'clinic_' . (int) $clinic->id . '_schema';
                 DB::statement("SET search_path TO {$schemaName}, public");
             }
         } catch (\Throwable $e) {

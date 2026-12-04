@@ -59,4 +59,14 @@ return [
         'service_account_json' => env('GOOGLE_SERVICE_ACCOUNT_JSON'),
     ],
 
+    'cron' => [
+        'secret' => env('CRON_SECRET'),
+    ],
+
+    'superadmin' => [
+        'name' => env('SUPERADMIN_NAME', 'Pivodent Superadmin'),
+        'email' => env('SUPERADMIN_EMAIL'),
+        'password' => env('SUPERADMIN_PASSWORD'),
+    ],
+
 ];

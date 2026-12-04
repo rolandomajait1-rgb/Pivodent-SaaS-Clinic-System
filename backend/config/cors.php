@@ -1,5 +1,14 @@
 <?php
 
+$isLocal = env('APP_ENV', 'production') === 'local';
+
+$localOrigins = $isLocal ? [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+] : [];
+
 return [
 
     /*
@@ -19,22 +28,26 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => [
-        'http://localhost:5173',
-        'http://127.0.0.1:5173',
-        'http://localhost:3000',
-        'http://127.0.0.1:3000',
-        'https://superfinical-amuck-veola.ngrok-free.dev',
-    ],
+    'allowed_origins' => array_values(array_unique(array_filter(array_merge(
+        $localOrigins,
+        [
+            rtrim((string) env('FRONTEND_URL', ''), '/'),
+        ],
+        array_map(
+            fn (string $origin) => rtrim(trim($origin), '/'),
+            explode(',', (string) env('CORS_ALLOWED_ORIGINS', ''))
+        )
+    )))),
 
-    'allowed_origins_patterns' => [
+    'allowed_origins_patterns' => $isLocal ? [
         '#^http://localhost(:\d+)?$#',
         '#^http://127\.0\.0\.1(:\d+)?$#',
         '#^http://192\.168\.\d+\.\d+(:\d+)?$#',
         '#^http://10\.\d+\.\d+\.\d+(:\d+)?$#',
         '#^https://.*\.ngrok-free\.dev$#',
         '#^https://.*\.ngrok\.app$#',
-    ],
+        '#^https://.*\.vercel\.app$#',
+    ] : [],
 
     'allowed_headers' => ['*'],
 

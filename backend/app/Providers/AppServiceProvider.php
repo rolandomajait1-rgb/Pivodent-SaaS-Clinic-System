@@ -52,22 +52,56 @@ class AppServiceProvider extends ServiceProvider
             return method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
         });
 
+        \Illuminate\Support\Facades\Gate::define('manage-subscription', function ($user) {
+            if (method_exists($user, 'isOwner')) {
+                return $user->isOwner();
+            }
+            return strtolower($user->role ?? '') === 'owner';
+        });
+
+        \Illuminate\Support\Facades\Gate::define('manage-inbox', function ($user) {
+            $role = strtolower($user->role ?? '');
+            return in_array($role, ['owner', 'admin', 'restricted']);
+        });
+
         \Illuminate\Support\Facades\Gate::define('manage-staff', function ($user) {
             return method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
         });
 
         \Illuminate\Support\Facades\Gate::define('manage-prescriptions', function ($user) {
             $role = strtolower($user->role ?? '');
-            return in_array($role, ['owner', 'admin', 'doctor', 'dentist']);
+            $title = strtolower((string) ($user->permissions['role_title'] ?? ''));
+            return in_array($role, ['doctor', 'dentist'], true)
+                || str_contains($title, 'dentist')
+                || str_contains($title, 'doctor');
         });
 
         \Illuminate\Support\Facades\Gate::define('manage-soap-notes', function ($user) {
             $role = strtolower($user->role ?? '');
-            return in_array($role, ['owner', 'admin', 'doctor', 'dentist']);
+            $title = strtolower((string) ($user->permissions['role_title'] ?? ''));
+            return in_array($role, ['doctor', 'dentist'], true)
+                || str_contains($title, 'dentist')
+                || str_contains($title, 'doctor');
         });
 
         \Illuminate\Support\Facades\Gate::define('view-patient-records', function ($user) {
             return !empty($user);
+        });
+
+        \Illuminate\Support\Facades\Gate::define('view-analytics', function ($user) {
+            $role = strtolower($user->role ?? '');
+            return in_array($role, ['owner', 'admin', 'restricted']);
+        });
+
+        \Illuminate\Support\Facades\Gate::define('view-revenue', function ($user) {
+            $role = strtolower($user->role ?? '');
+            if (in_array($role, ['doctor', 'dentist'])) {
+                return false;
+            }
+            if (is_array($user->permissions ?? null) && in_array('hide_revenue', $user->permissions, true)) {
+                return false;
+            }
+            return in_array($role, ['owner', 'admin', 'restricted', 'staff', 'assistant', 'receptionist']);
         });
     }
 }
