@@ -8,75 +8,21 @@ import {
 
 const NotificationContext = createContext();
 
-const INITIAL_DEMO_NOTIFICATIONS = [
-  {
-    id: 'demo_1',
-    title: 'No-show: Haven Burke',
-    description: 'Appointment 9:00 AM not attended. Auto-flagged.',
-    time: new Date(Date.now() - 1000 * 60 * 42).toISOString(),
-    type: 'no_show',
-    read: false,
-    icon: 'cancel',
-    actionTab: 'schedule',
-  },
-  {
-    id: 'demo_2',
-    title: "Patient escalation: 'Is extraction painful?' – needs response",
-    description: 'Patient asked about pain management on Messenger.',
-    time: new Date(Date.now() - 1000 * 60 * 18).toISOString(),
-    type: 'chatbot_escalation',
-    read: false,
-    icon: 'chat',
-    actionTab: 'patients',
-  },
-  {
-    id: 'demo_3',
-    title: 'Billing inquiry escalated from chatbot – admin review needed',
-    description: 'Inquiry regarding HMO coverage and root canal pricing.',
-    time: new Date(Date.now() - 1000 * 60 * 5).toISOString(),
-    type: 'chatbot_escalation',
-    read: false,
-    icon: 'chat',
-    actionTab: 'patients',
-  },
-  {
-    id: 'demo_4',
-    title: 'Check-in: Juan dela Cruz',
-    description: 'Arrived 5 min early for 10:00 AM routine checkup.',
-    time: new Date(Date.now() - 1000 * 60 * 80).toISOString(),
-    type: 'check_in',
-    read: true,
-    icon: 'check_circle',
-    actionTab: 'schedule',
-  },
-  {
-    id: 'demo_5',
-    title: 'No-show: Pedro Reyes',
-    description: '3rd no-show this month. Patient flagged for review.',
-    time: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
-    type: 'no_show',
-    read: true,
-    icon: 'cancel',
-    actionTab: 'patients',
-  },
-  {
-    id: 'demo_6',
-    title: 'Subscription Expiring Soon',
-    description: 'Your plan expires in 3 days. Renew to avoid interruption.',
-    time: new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString(),
-    type: 'subscription',
-    read: true,
-    icon: 'sync',
-    actionTab: 'settings',
-  },
-];
+const MAX_KNOWN_IDS = 500;
 
 export function NotificationProvider({ children }) {
-  const [notifications, setNotifications] = useState(INITIAL_DEMO_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const isFirstLoadRef = useRef(true);
   const knownIdsRef = useRef(new Set());
+  const inFlightRef = useRef(false);
+  const abortControllerRef = useRef(null);
+  const notificationsRef = useRef(notifications);
+
+  useEffect(() => {
+    notificationsRef.current = notifications;
+  }, [notifications]);
 
   // Add toast alert to stack
   const showToast = useCallback((message, type = 'info', duration = 4000) => {
@@ -92,12 +38,16 @@ export function NotificationProvider({ children }) {
   // Fetch notifications from backend
   const fetchLiveNotifications = useCallback(async (isBackground = false) => {
     const token = localStorage.getItem('token');
-    if (!token) return;
+    if (!token || inFlightRef.current) return;
 
-    if (!isBackground) setIsLoading(true);
+    inFlightRef.current = true;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     try {
-      const data = await apiGetNotifications();
+      const data = await apiGetNotifications({ signal: controller.signal });
+      if (controller.signal.aborted) return;
+
       if (data && Array.isArray(data.notifications)) {
         // Detect new incoming pending appointments to alert staff in real-time
         if (!isFirstLoadRef.current) {
@@ -109,26 +59,57 @@ export function NotificationProvider({ children }) {
           });
         }
 
-        // Update known IDs
+        // Update known IDs with bounded cap
         data.notifications.forEach((n) => knownIdsRef.current.add(n.id));
+        if (knownIdsRef.current.size > MAX_KNOWN_IDS) {
+          const trimmed = Array.from(knownIdsRef.current).slice(-MAX_KNOWN_IDS);
+          knownIdsRef.current = new Set(trimmed);
+        }
         isFirstLoadRef.current = false;
 
-        if (data.notifications.length > 0) {
-          setNotifications(data.notifications);
-        }
+        // Allow empty [] from backend to clear stale notifications
+        setNotifications(data.notifications);
       }
     } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
       console.warn('Could not sync notifications from backend:', err.message);
     } finally {
-      if (!isBackground) setIsLoading(false);
+      inFlightRef.current = false;
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      if (!controller.signal.aborted && !isBackground) {
+        setIsLoading(false);
+      }
     }
   }, [showToast]);
 
+  // Reset notifications on unauthorized or logout events to prevent cross-user leakage
+  useEffect(() => {
+    const resetNotificationsState = () => {
+      abortControllerRef.current?.abort();
+      inFlightRef.current = false;
+      knownIdsRef.current = new Set();
+      isFirstLoadRef.current = true;
+      setNotifications([]);
+    };
+
+    window.addEventListener('pivodent:unauthorized', resetNotificationsState);
+    window.addEventListener('pivodent:logout', resetNotificationsState);
+    return () => {
+      window.removeEventListener('pivodent:unauthorized', resetNotificationsState);
+      window.removeEventListener('pivodent:logout', resetNotificationsState);
+    };
+  }, []);
+
   // Initial load and periodic polling
   useEffect(() => {
+    let active = true;
     const token = localStorage.getItem('token');
     if (token) {
-      fetchLiveNotifications(false);
+      Promise.resolve().then(() => {
+        if (active) fetchLiveNotifications(true);
+      });
     }
 
     // Poll every 25 seconds for new appointment notifications
@@ -149,8 +130,11 @@ export function NotificationProvider({ children }) {
     window.addEventListener('focus', handleFocus);
 
     return () => {
+      active = false;
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
+      abortControllerRef.current?.abort();
+      inFlightRef.current = false;
     };
   }, [fetchLiveNotifications]);
 
@@ -163,32 +147,36 @@ export function NotificationProvider({ children }) {
 
   // Add persistent notification locally and show toast
   const addNotification = useCallback((title, description, type = 'info', icon = 'notifications', actionTab = null, appointmentId = null) => {
+    if (appointmentId && notificationsRef.current.some((n) => n.appointmentId === appointmentId)) {
+      return;
+    }
+
+    const id = 'local_' + Math.random().toString(36).substring(2, 9);
+    const newNotif = {
+      id,
+      title,
+      description,
+      time: new Date().toISOString(),
+      type,
+      read: false,
+      icon,
+      actionTab,
+      appointmentId,
+    };
+
     setNotifications((prev) => {
       if (appointmentId && prev.some((n) => n.appointmentId === appointmentId)) {
         return prev;
       }
-
-      const id = 'local_' + Math.random().toString(36).substring(2, 9);
-      const newNotif = {
-        id,
-        title,
-        description,
-        time: new Date().toISOString(),
-        type,
-        read: false,
-        icon,
-        actionTab,
-        appointmentId,
-      };
-
-      let toastType = 'info';
-      if (type === 'appointment_approved' || type === 'success') toastType = 'success';
-      if (type === 'appointment_cancelled' || type === 'error') toastType = 'error';
-      if (type === 'appointment_pending' || type === 'warning') toastType = 'warning';
-
-      showToast(`${title}: ${description}`, toastType);
       return [newNotif, ...prev];
     });
+
+    let toastType = 'info';
+    if (type === 'appointment_approved' || type === 'success') toastType = 'success';
+    if (type === 'appointment_cancelled' || type === 'error') toastType = 'error';
+    if (type === 'appointment_pending' || type === 'warning') toastType = 'warning';
+
+    showToast(`${title}: ${description}`, toastType);
   }, [showToast]);
 
   // Mark single as read
@@ -336,15 +324,24 @@ function ToastContainer({ toasts, onRemove }) {
 
 function ToastItem({ toast, onRemove }) {
   const [isDismissing, setIsDismissing] = useState(false);
+  const dismissTimerRef = useRef(null);
 
   const handleClose = useCallback(() => {
     setIsDismissing(true);
-    setTimeout(() => onRemove(toast.id), 250);
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+    }
+    dismissTimerRef.current = setTimeout(() => onRemove(toast.id), 250);
   }, [toast.id, onRemove]);
 
   useEffect(() => {
     const timer = setTimeout(handleClose, toast.duration);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (dismissTimerRef.current) {
+        clearTimeout(dismissTimerRef.current);
+      }
+    };
   }, [toast.duration, handleClose]);
 
   const config = {

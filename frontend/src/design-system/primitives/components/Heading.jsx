@@ -25,7 +25,7 @@ export default function Heading({
 
   return (
     <Tag
-      className={`${responsiveClass} ${gradient ? 'text-transparent bg-clip-text' : ''} ${className}`}
+      className={`${responsiveClass} ${gradient ? 'text-transparent bg-clip-text pb-1.5' : ''} ${className}`}
       style={{
         ...baseStyle,
         ...(gradient && { backgroundImage: config.colors.gradients.textPrimary }),

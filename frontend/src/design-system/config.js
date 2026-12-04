@@ -53,13 +53,13 @@ export const typography = {
     h1: {
       fontSize: { mobile: '40px', sm: '48px', md: '58px', lg: '64px' },
       fontWeight: 900,
-      lineHeight: 1.08,
+      lineHeight: 1.16,
       letterSpacing: '-0.02em',
     },
     h2: {
       fontSize: { mobile: '30px', md: '48px' },
       fontWeight: 900,
-      lineHeight: 1.1,
+      lineHeight: 1.18,
       letterSpacing: '-0.01em',
     },
     h3: {

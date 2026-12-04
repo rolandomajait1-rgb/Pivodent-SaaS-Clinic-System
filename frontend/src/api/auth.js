@@ -1,4 +1,25 @@
-import { BASE_URL, getHeaders } from './client';
+import { BASE_URL, getHeaders, apiFetch, parseApiResponse } from './client';
+
+export async function getMe({ signal } = {}) {
+  const res = await apiFetch(`${BASE_URL}/auth/me`, { signal });
+  return parseApiResponse(res, 'Session expired or user removed.');
+}
+
+export async function updateProfile(data) {
+  const res = await apiFetch(`${BASE_URL}/auth/profile`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+  return parseApiResponse(res, 'Failed to update profile.');
+}
+
+export async function changePassword(data) {
+  const res = await apiFetch(`${BASE_URL}/auth/password`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+  return parseApiResponse(res, 'Failed to update password.');
+}
 
 export async function login(email, password) {
   const res = await fetch(`${BASE_URL}/auth/login`, {
@@ -6,11 +27,7 @@ export async function login(email, password) {
     headers: getHeaders(),
     body: JSON.stringify({ email, password })
   });
-  if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Login failed.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Login failed.');
 }
 
 export async function googleLogin(credential) {
@@ -19,11 +36,7 @@ export async function googleLogin(credential) {
     headers: getHeaders(),
     body: JSON.stringify({ credential })
   });
-  if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Google login failed.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Google login failed.');
 }
 
 export async function logout() {
@@ -31,8 +44,7 @@ export async function logout() {
     method: 'POST',
     headers: getHeaders()
   });
-  if (!res.ok) throw new Error('Failed to logout.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to logout.');
 }
 
 export async function register(data) {
@@ -41,11 +53,7 @@ export async function register(data) {
     headers: getHeaders(),
     body: JSON.stringify(data)
   });
-  if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Registration failed.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Registration failed.');
 }
 
 export async function verifyEmail(token) {
@@ -54,11 +62,7 @@ export async function verifyEmail(token) {
     headers: getHeaders(),
     body: JSON.stringify({ token })
   });
-  if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Email verification failed.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Email verification failed.');
 }
 
 export async function resendVerification(email) {
@@ -67,11 +71,7 @@ export async function resendVerification(email) {
     headers: getHeaders(),
     body: JSON.stringify({ email })
   });
-  if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Failed to resend verification email.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to resend verification email.');
 }
 
 export async function forgotPassword(email) {
@@ -80,11 +80,7 @@ export async function forgotPassword(email) {
     headers: getHeaders(),
     body: JSON.stringify({ email })
   });
-  if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Failed to request password reset link.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to request password reset link.');
 }
 
 export async function resetPassword(data) {
@@ -93,11 +89,7 @@ export async function resetPassword(data) {
     headers: getHeaders(),
     body: JSON.stringify(data)
   });
-  if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Failed to reset password.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to reset password.');
 }
 
 export async function acceptInvite(data) {
@@ -106,10 +98,16 @@ export async function acceptInvite(data) {
     headers: getHeaders(),
     body: JSON.stringify(data)
   });
-  if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Failed to accept invitation.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to accept invitation.');
 }
 
+export async function checkInviteToken(token) {
+  const res = await fetch(`${BASE_URL}/auth/check-invite?token=${encodeURIComponent(token)}`, {
+    method: 'GET',
+    headers: getHeaders(),
+  });
+  if (!res.ok) {
+    return { valid: false };
+  }
+  return res.json().catch(() => ({ valid: false }));
+}

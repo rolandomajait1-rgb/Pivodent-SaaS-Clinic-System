@@ -1,40 +1,41 @@
-import { BASE_URL, getHeaders } from './client';
+import { BASE_URL, getHeaders, apiFetch, parseApiResponse } from './client';
 
-export async function getOverview() {
-  const res = await fetch(`${BASE_URL}/overview`, {
-    headers: getHeaders()
+export async function getOverview({ signal } = {}) {
+  const res = await apiFetch(`${BASE_URL}/overview`, {
+    headers: getHeaders(),
+    signal,
   });
-  if (!res.ok) throw new Error('Failed to fetch overview data.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch overview data.');
 }
 
-export async function getAnalytics(range = '6months') {
-  const res = await fetch(`${BASE_URL}/analytics?range=${encodeURIComponent(range)}`, {
-    headers: getHeaders()
+export async function getAnalytics(range = '6months', { startDate, endDate, signal } = {}) {
+  const params = new URLSearchParams({ range });
+  if (startDate && endDate) {
+    params.set('start_date', startDate);
+    params.set('end_date', endDate);
+  }
+  const res = await apiFetch(`${BASE_URL}/analytics?${params.toString()}`, {
+    headers: getHeaders(),
+    signal,
   });
-  if (!res.ok) throw new Error('Failed to fetch analytics data.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch analytics data.');
 }
 
-export async function getAppointments() {
-  const res = await fetch(`${BASE_URL}/appointments`, {
-    headers: getHeaders()
+export async function getAppointments({ signal } = {}) {
+  const res = await apiFetch(`${BASE_URL}/appointments`, {
+    headers: getHeaders(),
+    signal,
   });
-  if (!res.ok) throw new Error('Failed to fetch appointments.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch appointments.');
 }
 
 export async function createAppointment(data) {
-  const res = await fetch(`${BASE_URL}/appointments`, {
+  const res = await apiFetch(`${BASE_URL}/appointments`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(data)
   });
-  if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Failed to create appointment.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to create appointment.');
 }
 
 export async function updateAppointmentStatus(id, status, cancellationReason = null, extraPayload = {}) {
@@ -42,189 +43,193 @@ export async function updateAppointmentStatus(id, status, cancellationReason = n
   if (cancellationReason) {
     payload.cancellation_reason = cancellationReason;
   }
-  const res = await fetch(`${BASE_URL}/appointments/${id}/status`, {
+  const res = await apiFetch(`${BASE_URL}/appointments/${id}/status`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(payload)
   });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Failed to update status.');
-  }
-  return res.json();
-}
-
-export async function getQueue() {
-  const res = await fetch(`${BASE_URL}/queue`, {
-    headers: getHeaders()
-  });
-  if (!res.ok) throw new Error('Failed to fetch queue.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to update status.');
 }
 
 export async function getSettings() {
-  const res = await fetch(`${BASE_URL}/settings`, {
+  const res = await apiFetch(`${BASE_URL}/settings`, {
     headers: getHeaders()
   });
-  if (!res.ok) throw new Error('Failed to fetch settings.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch settings.');
 }
 
 export async function updateSettings(data) {
-  const res = await fetch(`${BASE_URL}/settings`, {
+  const res = await apiFetch(`${BASE_URL}/settings`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(data)
   });
-  if (!res.ok) throw new Error('Failed to update settings.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to update settings.');
 }
 
-export async function getServices() {
-  const res = await fetch(`${BASE_URL}/services`, {
-    headers: getHeaders()
+export async function getServices({ includeInactive = false, signal } = {}) {
+  const query = includeInactive ? '?include_inactive=1' : '';
+  const res = await apiFetch(`${BASE_URL}/services${query}`, {
+    headers: getHeaders(),
+    signal,
   });
-  if (!res.ok) throw new Error('Failed to fetch services.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch services.');
 }
 
-export async function addService(serviceName, price) {
-  const res = await fetch(`${BASE_URL}/services`, {
+export async function addService(serviceName, price, extra = {}) {
+  const res = await apiFetch(`${BASE_URL}/services`, {
     method: 'POST',
     headers: getHeaders(),
-    body: JSON.stringify({ service_name: serviceName, price })
+    body: JSON.stringify({ service_name: serviceName, price, ...extra })
   });
-  if (!res.ok) throw new Error('Failed to add service.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to add service.');
 }
 
-export async function updateService(id, serviceName, price) {
-  const res = await fetch(`${BASE_URL}/services/${id}`, {
+export async function updateService(id, serviceName, price, extra = {}) {
+  const res = await apiFetch(`${BASE_URL}/services/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
-    body: JSON.stringify({ service_name: serviceName, price })
+    body: JSON.stringify({ service_name: serviceName, price, ...extra })
   });
-  if (!res.ok) throw new Error('Failed to update service.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to update service.');
 }
 
 export async function deleteService(id) {
-  const res = await fetch(`${BASE_URL}/services/${id}`, {
+  const res = await apiFetch(`${BASE_URL}/services/${id}`, {
     method: 'DELETE',
     headers: getHeaders()
   });
-  if (!res.ok) throw new Error('Failed to delete service.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to delete service.');
 }
 
 export async function testEmailWorkflow(email, subject, body) {
-  const res = await fetch(`${BASE_URL}/settings/test-email`, {
+  const res = await apiFetch(`${BASE_URL}/settings/test-email`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify({ email, subject, body })
   });
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.message || 'Failed to dispatch test Email workflow.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to dispatch test Email workflow.');
 }
 
 export async function getStaff() {
-  const res = await fetch(`${BASE_URL}/staff`, {
+  const res = await apiFetch(`${BASE_URL}/staff`, {
     headers: getHeaders()
   });
-  if (!res.ok) throw new Error('Failed to fetch staff directory.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch staff directory.');
 }
 
 export async function createStaff(data) {
-  const res = await fetch(`${BASE_URL}/staff`, {
+  const res = await apiFetch(`${BASE_URL}/staff`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(data)
   });
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.message || 'Failed to create staff member.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to create staff member.');
 }
 
 export async function updateStaff(id, data) {
-  const res = await fetch(`${BASE_URL}/staff/${id}`, {
+  const res = await apiFetch(`${BASE_URL}/staff/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(data)
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message || 'Failed to update staff member.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to update staff member.');
 }
 
 export async function deleteStaff(id) {
-  const res = await fetch(`${BASE_URL}/staff/${id}`, {
+  const res = await apiFetch(`${BASE_URL}/staff/${id}`, {
     method: 'DELETE',
     headers: getHeaders()
   });
-  if (!res.ok) throw new Error('Failed to delete staff member.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to delete staff member.');
 }
 
-export async function getNotifications() {
-  const res = await fetch(`${BASE_URL}/notifications`, {
-    headers: getHeaders()
+export async function getNotifications({ signal } = {}) {
+  const res = await apiFetch(`${BASE_URL}/notifications`, {
+    headers: getHeaders(),
+    signal,
   });
-  if (!res.ok) throw new Error('Failed to fetch notifications.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch notifications.');
 }
 
 export async function markNotificationRead(id) {
-  const res = await fetch(`${BASE_URL}/notifications/${encodeURIComponent(id)}/read`, {
+  const res = await apiFetch(`${BASE_URL}/notifications/${encodeURIComponent(id)}/read`, {
     method: 'POST',
     headers: getHeaders()
   });
-  if (!res.ok) throw new Error('Failed to mark notification as read.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to mark notification as read.');
 }
 
 export async function markAllNotificationsRead() {
-  const res = await fetch(`${BASE_URL}/notifications/read-all`, {
+  const res = await apiFetch(`${BASE_URL}/notifications/read-all`, {
     method: 'POST',
     headers: getHeaders()
   });
-  if (!res.ok) throw new Error('Failed to mark all notifications as read.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to mark all notifications as read.');
 }
 
 export async function clearNotifications() {
-  const res = await fetch(`${BASE_URL}/notifications`, {
+  const res = await apiFetch(`${BASE_URL}/notifications`, {
     method: 'DELETE',
     headers: getHeaders()
   });
-  if (!res.ok) throw new Error('Failed to clear notifications.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to clear notifications.');
 }
 
 export async function getSubscription() {
-  const res = await fetch(`${BASE_URL}/subscription`, {
+  const res = await apiFetch(`${BASE_URL}/subscription`, {
     headers: getHeaders()
   });
-  if (!res.ok) throw new Error('Failed to fetch subscription data.');
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch subscription data.');
 }
 
 export async function changeSubscriptionPlan(plan_code) {
-  const res = await fetch(`${BASE_URL}/subscription/change-plan`, {
+  const res = await apiFetch(`${BASE_URL}/subscription/change-plan`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify({ plan_code })
   });
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({}));
-    throw new Error(error.message || 'Failed to update subscription plan.');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to update subscription plan.');
+}
+
+export async function getInboxConversations({ signal } = {}) {
+  const res = await apiFetch(`${BASE_URL}/inbox`, {
+    headers: getHeaders(),
+    signal,
+  });
+  return parseApiResponse(res, 'Failed to fetch inbox conversations.');
+}
+
+export async function sendInboxReply(conversation_id, message) {
+  const res = await apiFetch(`${BASE_URL}/inbox/reply`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({ conversation_id, message })
+  });
+  return parseApiResponse(res, 'Failed to send reply.');
+}
+
+export async function updateInboxConversationStatus(payload) {
+  const res = await apiFetch(`${BASE_URL}/inbox/status`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify(payload)
+  });
+  return parseApiResponse(res, 'Failed to update conversation status.');
+}
+
+export async function getPlatformAnnouncements() {
+  const res = await apiFetch(`${BASE_URL}/announcements`, {
+    headers: getHeaders(),
+  });
+  return parseApiResponse(res, 'Failed to load platform announcements.');
+}
+
+export async function testEmailChatbot(payload) {
+  const res = await apiFetch(`${BASE_URL}/settings/test-email-chatbot`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse(res, 'Failed to test email auto-responder.');
 }

@@ -2,8 +2,8 @@
  * Role-Based Access Control (RBAC) & Multi-Clinic Permission Helper
  * Matches Pivodent Figma Design Specs:
  * - Clinic Owner (node 556:11367): Dashboard, Appointments, Patients, Reports & Analytics, Staff & Users, Clinic Settings
- * - Admin (node 586:46302): Dashboard, Appointments, Patients, Reports & Analytics
- * - Dentist (node 586:50950): Dashboard (Clinical KPIs + Service Mix), Appointments, Patients
+ * - Admin (node 586:46302): Dashboard, Appointments, Patients, Reports & Analytics, Staff & Users
+ * - Dentist (node 1796:61600): Dashboard (My Patients Today, Completed, Today's Schedule, Next Patient, Weekly Treatments), Appointments, My Patients
  * - Dental Assistant (node 596:58586): Dashboard, Appointments, Patients
  */
 
@@ -13,8 +13,12 @@ export const ROLE_CONFIGS = {
     displayName: 'Clinic Owner',
     headerLabel: 'clinic owner',
     pillLabel: 'Owner',
-    allowedTabs: ['overview', 'schedule', 'patients', 'reports', 'staff', 'settings'],
+    allowedTabs: ['overview', 'inbox', 'schedule', 'patients', 'reports', 'staff', 'settings'],
     canViewRevenue: true,
+    canManageInbox: true,
+    canManageSubscription: true,
+    canWriteClinicalNotes: false,
+    canWritePrescriptions: false,
     canManageStaff: true,
     canManageSettings: true,
   },
@@ -23,9 +27,13 @@ export const ROLE_CONFIGS = {
     displayName: 'Admin',
     headerLabel: 'admin',
     pillLabel: 'Admin',
-    allowedTabs: ['overview', 'schedule', 'patients', 'reports'],
+    allowedTabs: ['overview', 'inbox', 'schedule', 'patients', 'reports', 'staff'],
     canViewRevenue: true,
-    canManageStaff: false,
+    canManageInbox: true,
+    canManageSubscription: false,
+    canWriteClinicalNotes: false,
+    canWritePrescriptions: false,
+    canManageStaff: true,
     canManageSettings: false,
   },
   dentist: {
@@ -35,6 +43,10 @@ export const ROLE_CONFIGS = {
     pillLabel: 'Dentist',
     allowedTabs: ['overview', 'schedule', 'patients'],
     canViewRevenue: false,
+    canManageInbox: false,
+    canManageSubscription: false,
+    canWriteClinicalNotes: true,
+    canWritePrescriptions: true,
     canManageStaff: false,
     canManageSettings: false,
   },
@@ -44,7 +56,11 @@ export const ROLE_CONFIGS = {
     headerLabel: 'Dental Assistant',
     pillLabel: 'Assistant',
     allowedTabs: ['overview', 'schedule', 'patients'],
-    canViewRevenue: true,
+    canViewRevenue: false,
+    canManageInbox: false,
+    canManageSubscription: false,
+    canWriteClinicalNotes: false,
+    canWritePrescriptions: false,
     canManageStaff: false,
     canManageSettings: false,
   },
@@ -81,10 +97,14 @@ export function getRoleConfig(user) {
 
   // Support per-clinic custom permission overrides stored in user.permissions (JSON array)
   if (Array.isArray(user?.permissions) && user.permissions.length > 0 && roleKey !== 'owner') {
-    const validTabIds = ['overview', 'schedule', 'patients', 'reports', 'staff', 'settings'];
+    const validTabIds =
+      roleKey === 'admin'
+        ? ['overview', 'inbox', 'schedule', 'patients', 'reports', 'staff', 'settings']
+        : ['overview', 'schedule', 'patients', 'reports', 'staff', 'settings'];
     const customTabs = user.permissions.filter((p) => validTabIds.includes(p));
     if (customTabs.length > 0) {
-      const mergedTabs = Array.from(new Set(['overview', ...customTabs]));
+      const baseTabs = roleKey === 'admin' ? ['overview', 'inbox'] : ['overview'];
+      const mergedTabs = Array.from(new Set([...baseTabs, ...customTabs]));
       return {
         ...baseConfig,
         allowedTabs: mergedTabs,
@@ -92,6 +112,8 @@ export function getRoleConfig(user) {
           user.permissions.includes('hide_revenue')
             ? false
             : user.permissions.includes('view_revenue') || baseConfig.canViewRevenue,
+        canManageInbox: mergedTabs.includes('inbox'),
+        canManageSubscription: false,
         canManageStaff: mergedTabs.includes('staff'),
         canManageSettings: mergedTabs.includes('settings'),
       };

@@ -1,52 +1,33 @@
-const resolvePublicBaseUrl = () => {
-  if (import.meta.env.VITE_API_URL) {
-    return `${import.meta.env.VITE_API_URL.replace(/\/+$/, '')}/api/public/clinics`;
-  }
-  if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname;
-    if (window.location.port === '5173' || (hostname !== 'localhost' && hostname !== '127.0.0.1')) {
-      return '/api/public/clinics';
-    }
-    return `http://${hostname}:8000/api/public/clinics`;
-  }
-  return '/api/public/clinics';
-};
+import { API_ROOT, parseApiResponse } from './client';
 
-const PUBLIC_BASE_URL = resolvePublicBaseUrl();
+const PUBLIC_BASE_URL = `${API_ROOT}/public/clinics`;
+
+const defaultHeaders = {
+  'Accept': 'application/json',
+  'ngrok-skip-browser-warning': 'true',
+};
 
 export async function fetchPublicClinicInfo(slug) {
   const res = await fetch(`${PUBLIC_BASE_URL}/${slug}/info`, {
-    headers: { 'Accept': 'application/json' }
+    headers: defaultHeaders
   });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to fetch clinic information');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch clinic information');
 }
 
 export async function fetchPublicClinicServices(slug) {
   const res = await fetch(`${PUBLIC_BASE_URL}/${slug}/services`, {
-    headers: { 'Accept': 'application/json' }
+    headers: defaultHeaders
   });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to fetch services');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch services');
 }
 
 export async function fetchPublicClinicSlots(slug, params = {}) {
   const query = new URLSearchParams(params).toString();
   const url = `${PUBLIC_BASE_URL}/${slug}/slots${query ? `?${query}` : ''}`;
   const res = await fetch(url, {
-    headers: { 'Accept': 'application/json' }
+    headers: defaultHeaders
   });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to fetch available time slots');
-  }
-  return res.json();
+  return parseApiResponse(res, 'Failed to fetch available time slots');
 }
 
 export async function submitPublicBooking(slug, payload) {
@@ -54,26 +35,18 @@ export async function submitPublicBooking(slug, payload) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      ...defaultHeaders,
     },
     body: JSON.stringify(payload)
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Failed to submit appointment booking');
-  }
-  return data;
+  return parseApiResponse(res, 'Failed to submit appointment booking');
 }
 
 export async function lookupPublicAppointment(slug, query) {
   const res = await fetch(`${PUBLIC_BASE_URL}/${slug}/appointments/lookup?query=${encodeURIComponent(query)}`, {
-    headers: { 'Accept': 'application/json' }
+    headers: defaultHeaders
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Failed to lookup appointment');
-  }
-  return data;
+  return parseApiResponse(res, 'Failed to lookup appointment');
 }
 
 export async function cancelPublicAppointment(slug, { reference_number, contact_number, reason }) {
@@ -81,15 +54,11 @@ export async function cancelPublicAppointment(slug, { reference_number, contact_
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      ...defaultHeaders,
     },
     body: JSON.stringify({ reference_number, contact_number, reason })
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Failed to cancel appointment');
-  }
-  return data;
+  return parseApiResponse(res, 'Failed to cancel appointment');
 }
 
 export async function endMessengerConversation(slug, senderId) {
@@ -97,10 +66,9 @@ export async function endMessengerConversation(slug, senderId) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      ...defaultHeaders,
     },
     body: JSON.stringify({ sender_id: senderId })
   });
   return res.json().catch(() => ({ success: true }));
 }
-
