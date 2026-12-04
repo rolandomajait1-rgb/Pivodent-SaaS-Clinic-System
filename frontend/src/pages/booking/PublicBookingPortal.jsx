@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   UserPlus,
   User,
@@ -8,16 +8,13 @@ import {
   CalendarBlank,
   Clock,
   Star,
-  ShieldCheck,
-  CheckCircle,
   Stethoscope,
   X,
-  Phone,
-  EnvelopeSimple,
-  MapPin,
   MagnifyingGlass,
   ArrowLeft,
-  ChatCircleText
+  ChatCircleText,
+  ShieldCheck,
+  FileText
 } from '@phosphor-icons/react';
 import {
   fetchPublicClinicInfo,
@@ -28,6 +25,7 @@ import {
   cancelPublicAppointment,
   endMessengerConversation
 } from '../../api';
+import { publicBookingStep1Schema, validateWithSchema } from '../../validation/schemas';
 
 // Default Dentists matching Figma design (Image 3)
 const DEFAULT_DENTISTS = [
@@ -125,8 +123,8 @@ const MOCK_PATIENTS = {
 
 export default function PublicBookingPortal() {
   const [slug] = useState(() => {
-    const pathParts = window.location.pathname.split('/');
-    return pathParts[2] || 'pivodent';
+    const pathParts = window.location.pathname.split('/').filter(Boolean);
+    return pathParts[1] || 'pivodent';
   });
 
   const [senderId] = useState(() => {
@@ -148,7 +146,6 @@ export default function PublicBookingPortal() {
   const [clinicInfo, setClinicInfo] = useState(null);
   const [servicesData, setServicesData] = useState({});
   const [slotsData, setSlotsData] = useState({});
-  const [loadingClinic, setLoadingClinic] = useState(true);
 
   // Main flow step:
   // 0: Entry / Patient Type Selection (New vs Returning)
@@ -171,7 +168,23 @@ export default function PublicBookingPortal() {
   // Step 1: Personal Information Form State
   const [fullName, setFullName] = useState('');
   const [birthDate, setBirthDate] = useState('');
-  const [age, setAge] = useState('');
+  const [manualAge, setManualAge] = useState('');
+
+  // Auto-calculate Age from Birth Date (derived state)
+  const computedAge = useMemo(() => {
+    if (!birthDate) return '';
+    const birth = new Date(birthDate);
+    const today = new Date();
+    if (isNaN(birth.getTime())) return '';
+    let calculatedAge = today.getFullYear() - birth.getFullYear();
+    const monthDiff = today.getMonth() - birth.getMonth();
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
+      calculatedAge--;
+    }
+    return calculatedAge >= 0 ? calculatedAge.toString() : '';
+  }, [birthDate]);
+
+  const effectiveAge = computedAge || manualAge;
   const [nationality, setNationality] = useState('Filipino');
   const [occupation, setOccupation] = useState('');
   const [address, setAddress] = useState('');
@@ -195,7 +208,6 @@ export default function PublicBookingPortal() {
 
   // Step 3: Medical History Form State
   const [generalHealth, setGeneralHealth] = useState('Good');
-  const [underTreatment, setUnderTreatment] = useState(false);
   const [takingMeds, setTakingMeds] = useState('');
   const [allergies, setAllergies] = useState({
     penicillin: false,
@@ -220,40 +232,30 @@ export default function PublicBookingPortal() {
   const [selectedDentist, setSelectedDentist] = useState(DEFAULT_DENTISTS[1]); // Default to Dr. James Kim as in Image 3
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
-  const [policyAgreed, setPolicyAgreed] = useState(true);
+  const [dataPrivacyAgreed, setDataPrivacyAgreed] = useState(false);
+  const [showAgreementModal, setShowAgreementModal] = useState(false);
+
+  // Default active service derived synchronously
+  // Default active service derived synchronously (moved below allServicesList)
 
   // Booking Execution & Confirmation
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState('');
+  const [step1Errors, setStep1Errors] = useState({});
   const [confirmationData, setConfirmationData] = useState(null);
 
   // Cancellation State
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReasonInput, setCancelReasonInput] = useState('');
+  const [cancelError, setCancelError] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancellationSuccess, setCancellationSuccess] = useState(false);
 
-  // Auto-calculate Age from Birth Date
-  useEffect(() => {
-    if (birthDate) {
-      const birth = new Date(birthDate);
-      const today = new Date();
-      if (!isNaN(birth.getTime())) {
-        let calculatedAge = today.getFullYear() - birth.getFullYear();
-        const monthDiff = today.getMonth() - birth.getMonth();
-        if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
-          calculatedAge--;
-        }
-        setAge(calculatedAge >= 0 ? calculatedAge.toString() : '');
-      }
-    }
-  }, [birthDate]);
 
   // Load Clinic Data
   useEffect(() => {
     let mounted = true;
     const loadData = async () => {
-      setLoadingClinic(true);
       try {
         const [infoRes, servicesRes, slotsRes] = await Promise.allSettled([
           fetchPublicClinicInfo(slug),
@@ -268,8 +270,6 @@ export default function PublicBookingPortal() {
         }
       } catch (err) {
         console.error('Failed to load clinic information:', err);
-      } finally {
-        if (mounted) setLoadingClinic(false);
       }
     };
     loadData();
@@ -300,6 +300,7 @@ export default function PublicBookingPortal() {
     return list;
   }, [servicesData]);
 
+  const activeService = selectedService || (allServicesList.length > 0 ? allServicesList[0] : null);
   const serviceCategories = useMemo(() => {
     const cats = new Set(['ALL']);
     allServicesList.forEach((s) => cats.add(s.category || 'General'));
@@ -318,12 +319,6 @@ export default function PublicBookingPortal() {
       : DEFAULT_DENTISTS;
   }, [clinicInfo]);
 
-  // Set default selected service if not set
-  useEffect(() => {
-    if (!selectedService && allServicesList.length > 0) {
-      setSelectedService(allServicesList[0]);
-    }
-  }, [allServicesList, selectedService]);
 
   // Viewed Month state for calendar navigation (default to current month)
   const [viewedMonth, setViewedMonth] = useState(() => {
@@ -461,6 +456,14 @@ export default function PublicBookingPortal() {
     return dates;
   }, [viewedMonth]);
 
+  // Active Date derived from available dates in currently viewed month
+  const activeSelectedDate = useMemo(() => {
+    if (selectedDate && availableDates.some((d) => d.dateStr === selectedDate)) {
+      return selectedDate;
+    }
+    return availableDates.length > 0 ? availableDates[0].dateStr : '';
+  }, [availableDates, selectedDate]);
+
   // Dynamically fetch and merge slots when viewedMonth changes
   useEffect(() => {
     const year = viewedMonth.getFullYear();
@@ -470,7 +473,9 @@ export default function PublicBookingPortal() {
     const hasMonthData = Object.keys(slotsData).some((d) => d.startsWith(monthKey));
     if (!hasMonthData && slug) {
       let active = true;
-      setLoadingMonthSlots(true);
+      Promise.resolve().then(() => {
+        if (active) setLoadingMonthSlots(true);
+      });
       fetchPublicClinicSlots(slug, { month: monthKey })
         .then((newSlots) => {
           if (active && newSlots && typeof newSlots === 'object') {
@@ -487,33 +492,21 @@ export default function PublicBookingPortal() {
     }
   }, [viewedMonth, slug, slotsData]);
 
-  // Synchronize default selected date when month changes or on initial load
-  useEffect(() => {
-    if (availableDates.length > 0) {
-      const isSelectedInView = availableDates.some((d) => d.dateStr === selectedDate);
-      if (!selectedDate || !isSelectedInView) {
-        setSelectedDate(availableDates[0].dateStr);
-      }
-    }
-  }, [availableDates, selectedDate]);
-
   // Available Time Slots for selected date (only real available slots from clinic schedule)
   const availableTimeSlots = useMemo(() => {
-    if (slotsData[selectedDate] && Array.isArray(slotsData[selectedDate])) {
-      return slotsData[selectedDate].map(s => s.slot_time ? s.slot_time.substring(0, 5) : s);
+    if (slotsData[activeSelectedDate] && Array.isArray(slotsData[activeSelectedDate])) {
+      return slotsData[activeSelectedDate].map(s => s.slot_time ? s.slot_time.substring(0, 5) : s);
     }
     // Return empty array when date is fully booked or closed
     return [];
-  }, [slotsData, selectedDate]);
+  }, [slotsData, activeSelectedDate]);
 
-  useEffect(() => {
-    if (availableTimeSlots.length > 0) {
-      if (!selectedTime || !availableTimeSlots.includes(selectedTime)) {
-        setSelectedTime(availableTimeSlots[0]);
-      }
-    } else {
-      setSelectedTime('');
+  // Active Time derived from available time slots
+  const activeSelectedTime = useMemo(() => {
+    if (selectedTime && availableTimeSlots.includes(selectedTime)) {
+      return selectedTime;
     }
+    return availableTimeSlots.length > 0 ? availableTimeSlots[0] : '';
   }, [availableTimeSlots, selectedTime]);
 
   // Handler: Select Returning Patient Mock or Lookup
@@ -522,7 +515,7 @@ export default function PublicBookingPortal() {
     if (p) {
       setFullName(p.fullName);
       setBirthDate(p.birthDate);
-      setAge(p.age.toString());
+      setManualAge(p.age.toString());
       setNationality(p.nationality);
       setOccupation(p.occupation);
       setAddress(p.address);
@@ -531,6 +524,7 @@ export default function PublicBookingPortal() {
       setDentalInsurance(p.insurance);
       setReferralSource(p.referral);
       setReasonForConsultation(p.reason);
+      setDataPrivacyAgreed(true);
       setShowReturningLookup(false);
       setLookupError('');
       // Jump directly to Step 4 (Book Appointment)
@@ -553,32 +547,32 @@ export default function PublicBookingPortal() {
     setLookupError('');
     try {
       const res = await lookupPublicAppointment(slug, trimmed);
-      if (res?.patient_found && res.patient) {
-        const p = res.patient;
-        setFullName(p.full_name || p.name || '');
-        setBirthDate(p.dob || p.birth_date || '');
-        setAge(p.age ? p.age.toString() : '');
+      const hydrateFromRecord = (record) => {
+        const p = record?.patient || record || {};
+        setFullName(p.full_name || p.patient_name || p.name || '');
+        setBirthDate(p.birth_date || p.dob || '');
+        setManualAge(p.age !== undefined && p.age !== null ? String(p.age) : '');
         setNationality(p.nationality || 'Filipino');
         setOccupation(p.occupation || '');
         setAddress(p.address || '');
-        setContact(p.contact || p.contact_number || '');
+        setContact(p.contact_number || p.contact || p.phone || '');
         setEmail(p.email || '');
         setDentalInsurance(p.insurance || '');
-        setShowReturningLookup(false);
-        setMainStep(4);
-        setBookingSubStep(1);
-      } else if (res?.appointments && res.appointments.length > 0) {
-        const first = res.appointments[0];
-        if (first.patient) {
-          setFullName(first.patient.full_name || '');
-          setContact(first.patient.contact_number || '');
-          setEmail(first.patient.email || '');
-          setAddress(first.patient.address || '');
-          setAge(first.patient.age ? first.patient.age.toString() : '');
+        if (record?.reason || p.reason) {
+          setReasonForConsultation(record?.reason || p.reason);
         }
+        setDataPrivacyAgreed(true);
         setShowReturningLookup(false);
         setMainStep(4);
         setBookingSubStep(1);
+      };
+
+      if (Array.isArray(res) && res.length > 0) {
+        hydrateFromRecord(res[0]);
+      } else if (res?.patient_found && res.patient) {
+        hydrateFromRecord(res.patient);
+      } else if (Array.isArray(res?.appointments) && res.appointments.length > 0) {
+        hydrateFromRecord(res.appointments[0]);
       } else {
         setLookupError('No patient record found for that ID or contact number. Please check or proceed as a New Patient.');
       }
@@ -591,7 +585,7 @@ export default function PublicBookingPortal() {
 
   // Submit Final Booking
   const handleFinalBookingSubmit = async () => {
-    if (!selectedService || !selectedDate || !selectedTime) {
+    if (!activeService || !activeSelectedDate || !activeSelectedTime) {
       setBookingError('Please choose a dental service, date, and appointment time.');
       return;
     }
@@ -627,35 +621,38 @@ export default function PublicBookingPortal() {
       .map(([k]) => k.replace(/([A-Z])/g, ' $1').toLowerCase())
       .join(', ');
 
+    const parsedAge = effectiveAge !== '' ? parseInt(effectiveAge, 10) : NaN;
     const payload = {
-      service_id: selectedService.id,
-      date: selectedDate,
-      time: selectedTime,
+      service_id: activeService.id,
+      date: activeSelectedDate,
+      time: activeSelectedTime,
       name: fullName.trim(),
-      contact: contact.trim() || '0917-000-0000',
+      contact: contact.trim(),
       email: email.trim() || undefined,
-      address: address.trim() || 'Makati City',
-      age: parseInt(age, 10) || 28,
+      address: address.trim() || undefined,
+      age: Number.isInteger(parsedAge) && parsedAge >= 0 && parsedAge <= 120 ? parsedAge : undefined,
       birth_date: birthDate || undefined,
-      nationality: nationality || 'Filipino',
-      occupation: occupation || undefined,
-      insurance: dentalInsurance || undefined,
-      referral: referralSource || undefined,
+      nationality: nationality.trim() || 'Filipino',
+      occupation: occupation.trim() || undefined,
+      insurance: dentalInsurance.trim() || undefined,
+      referral: referralSource.trim() || undefined,
       medical_history: combinedMedicalHistory || 'None',
       dental_history: dentalConcernsList || undefined,
-      reason: reasonForConsultation.trim() || selectedService.service_name,
+      reason: reasonForConsultation.trim() || activeService.service_name,
       dentist_name: selectedDentist?.name || 'Dr. James Kim',
+      emergency_contact_name: emergencyContactName.trim() || undefined,
+      emergency_contact_phone: emergencyContactPhone.trim() || undefined,
       sender_id: senderId || undefined,
     };
 
     try {
       const res = await submitPublicBooking(slug, payload);
-      const formattedDateObj = new Date(`${selectedDate}T${selectedTime}`);
+      const formattedDateObj = new Date(`${activeSelectedDate}T${activeSelectedTime}`);
       const formattedDateTime = !isNaN(formattedDateObj.getTime())
         ? formattedDateObj.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) +
           ' at ' +
           formattedDateObj.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-        : `${selectedDate} at ${selectedTime}`;
+        : `${activeSelectedDate} at ${activeSelectedTime}`;
 
       const effectivePageId = res.fb_page_id || urlPageId || clinicInfo?.fb_page_id || '';
       const isFromMessenger = Boolean(senderId || res.fb_messenger_id);
@@ -665,13 +662,16 @@ export default function PublicBookingPortal() {
         patientName: fullName.trim(),
         dentistName: selectedDentist?.name || 'Dr. James Kim',
         dentistInitials: selectedDentist?.initials || 'JK',
-        serviceName: selectedService.service_name,
+        serviceName: activeService.service_name,
         dateTimeStr: res.date_time || formattedDateTime,
         contact: contact.trim(),
         fbPageId: effectivePageId,
         senderId: senderId || res.fb_messenger_id || '',
         isFromMessenger: isFromMessenger,
       });
+      if (isFromMessenger) {
+        setReturnCountdown(4);
+      }
       setMainStep(5);
     } catch (err) {
       setBookingError(err.message || 'Failed to schedule appointment. Please try selecting another slot.');
@@ -681,8 +681,13 @@ export default function PublicBookingPortal() {
   };
 
   // Messenger Return & End Conversation Helpers
-  const handleReturnToMessenger = () => {
-    const pageId = confirmationData?.fbPageId || urlPageId || clinicInfo?.fb_page_id;
+  const handleReturnToMessenger = useCallback(() => {
+    const rawPageId = confirmationData?.fbPageId || clinicInfo?.fb_page_id || urlPageId;
+    const safePageId =
+      typeof rawPageId === 'string' && /^[a-zA-Z0-9._-]+$/.test(rawPageId.trim())
+        ? rawPageId.trim()
+        : null;
+    const messengerUrl = safePageId ? `https://m.me/${encodeURIComponent(safePageId)}` : null;
 
     // 1. Try Messenger Extensions SDK to close webview cleanly
     if (typeof window !== 'undefined' && window.MessengerExtensions && typeof window.MessengerExtensions.requestCloseBrowser === 'function') {
@@ -690,28 +695,32 @@ export default function PublicBookingPortal() {
         window.MessengerExtensions.requestCloseBrowser(
           function success() {},
           function error() {
-            if (pageId) {
-              window.location.href = `https://m.me/${pageId}`;
+            if (messengerUrl) {
+              window.location.href = messengerUrl;
             } else {
-              try { window.close(); } catch (e) {}
+              try { window.close(); } catch {
+                // Ignore window close error
+              }
             }
           }
         );
         return;
-      } catch (e) {
+      } catch {
         // Fallback below
       }
     }
 
     // 2. Direct deep link back to Facebook Messenger chat thread
-    if (pageId) {
-      window.location.href = `https://m.me/${pageId}`;
+    if (messengerUrl) {
+      window.location.href = messengerUrl;
     } else {
       try {
         window.close();
-      } catch (e) {}
+      } catch {
+        // Ignore window close error
+      }
     }
-  };
+  }, [confirmationData?.fbPageId, urlPageId, clinicInfo?.fb_page_id]);
 
   const handleEndConversation = async () => {
     setIsEndingChat(true);
@@ -722,21 +731,12 @@ export default function PublicBookingPortal() {
         await endMessengerConversation(slug, activeSender);
       }
       setChatEnded(true);
-    } catch (e) {
+    } catch {
       setChatEnded(true);
     } finally {
       setIsEndingChat(false);
     }
   };
-
-  // Handle Messenger return countdown
-  useEffect(() => {
-    if (mainStep === 5 && confirmationData?.isFromMessenger && !chatEnded && !cancellationSuccess) {
-      setReturnCountdown(4);
-    } else {
-      setReturnCountdown(null);
-    }
-  }, [mainStep, confirmationData?.isFromMessenger, chatEnded, cancellationSuccess]);
 
   useEffect(() => {
     if (returnCountdown === null) return;
@@ -748,22 +748,24 @@ export default function PublicBookingPortal() {
       setReturnCountdown((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearTimeout(timer);
-  }, [returnCountdown]);
+  }, [returnCountdown, handleReturnToMessenger]);
 
   // Cancel Booking
   const handleCancelBookingSubmit = async () => {
     if (!confirmationData?.referenceNumber) return;
     setIsCancelling(true);
+    setCancelError('');
     try {
       await cancelPublicAppointment(slug, {
         reference_number: confirmationData.referenceNumber,
         contact_number: confirmationData.contact || contact,
-        reason: cancelReasonInput || 'Patient request via portal',
+        reason: cancelReasonInput.trim() || 'Patient request via portal',
       });
       setCancellationSuccess(true);
+      setReturnCountdown(null);
       setShowCancelModal(false);
     } catch (err) {
-      alert(err.message || 'Unable to cancel booking.');
+      setCancelError(err.message || 'Unable to cancel booking.');
     } finally {
       setIsCancelling(false);
     }
@@ -778,6 +780,7 @@ export default function PublicBookingPortal() {
     setBookingError('');
     setReturnCountdown(null);
     setChatEnded(false);
+    setDataPrivacyAgreed(false);
   };
 
   return (
@@ -811,50 +814,23 @@ export default function PublicBookingPortal() {
           )}
           <div className="flex flex-col">
             <span className="text-sm font-black tracking-tight text-[#0E3F39] leading-tight">
-              {clinicInfo?.clinic_name || 'PIVODENT'}
+              {clinicInfo?.clinic_name || 'Dental Clinic'}
             </span>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="text-[10px] text-slate-500 font-medium leading-tight">
-                Dental Clinic
-              </span>
-              <span className="text-[9px] font-bold text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200/70 leading-none">
-                under Pivodent System
-              </span>
-            </div>
+            <span className="text-[10.5px] text-slate-500 font-medium leading-tight mt-0.5">
+              Online Patient Booking Portal
+            </span>
           </div>
         </div>
-
-        {/* Top-Right Back button when in sub-steps */}
-        {mainStep > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              if (mainStep === 5) {
-                handleResetToHome();
-              } else if (mainStep === 4 && bookingSubStep > 1) {
-                setBookingSubStep((prev) => prev - 1);
-              } else if (mainStep === 4 && bookingSubStep === 1) {
-                setMainStep(3);
-              } else {
-                setMainStep((prev) => prev - 1);
-              }
-            }}
-            className="text-slate-500 hover:text-slate-900 text-xs font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-slate-50 transition-all cursor-pointer"
-          >
-            <ArrowLeft size={14} weight="bold" />
-            <span>Back</span>
-          </button>
-        )}
       </header>
 
       {/* Main Container */}
       <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 flex flex-col justify-start">
 
         {/* ========================================================================= */}
-        {/* SCREEN 0: BOOK AN APPOINTMENT (New vs Returning Patient Selection - Image 5) */}
+        {/* SCREEN 0: BOOK AN APPOINTMENT (Data Privacy Agreement First -> Patient Type) */}
         {/* ========================================================================= */}
         {mainStep === 0 && (
-          <div className="w-full max-w-md mx-auto my-auto py-10 flex flex-col items-center text-center animate-fadeIn">
+          <div className="w-full max-w-md mx-auto my-auto py-8 flex flex-col items-center text-center animate-fadeIn">
             {/* Top Icon Badge */}
             <div className="w-14 h-14 bg-teal-50 border border-teal-100 rounded-2xl flex items-center justify-center text-[#1A8A7A] mb-4 shadow-3xs">
               <Stethoscope size={28} weight="duotone" />
@@ -864,17 +840,99 @@ export default function PublicBookingPortal() {
             <h1 className="text-2xl sm:text-[26px] font-black text-[#0E3F39] tracking-tight mb-1.5">
               Book an Appointment
             </h1>
-            <p className="text-xs text-slate-500 font-medium mb-8">
-              Are you a new or returning patient?
+            <p className="text-xs text-slate-500 font-medium mb-6">
+              Please review and accept our Data Privacy Agreement before proceeding.
             </p>
 
-            {/* Selection Options */}
+            {/* STEP 0A: DATA PRIVACY & USER AGREEMENT CARD (MUST AGREE FIRST) */}
+            <div className="w-full bg-white rounded-2xl p-4 sm:p-5 border border-teal-200/90 shadow-xs text-left space-y-3 mb-5">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2 text-[#0E3F39]">
+                  <ShieldCheck size={19} weight="duotone" className="text-[#1A8A7A] shrink-0" />
+                  <h4 className="text-xs sm:text-sm font-bold">
+                    Data Privacy &amp; User Agreement
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAgreementModal(true)}
+                  className="text-[11px] font-bold text-[#1A8A7A] hover:text-[#0E3F39] underline flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <FileText size={13} weight="bold" />
+                  <span>Read Full Terms</span>
+                </button>
+              </div>
+
+              <p className="text-[11.5px] text-slate-500 leading-relaxed">
+                In compliance with the <strong className="text-slate-700">Data Privacy Act of 2012 (RA 10173)</strong>,{' '}
+                <strong className="text-slate-700">{clinicInfo?.clinic_name || 'our Dental Clinic'}</strong> is committed
+                to protecting your personal, dental, and medical health records.
+              </p>
+
+              <label
+                className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                  dataPrivacyAgreed
+                    ? 'bg-teal-50/50 border-[#1A8A7A] text-slate-800'
+                    : 'bg-slate-50/80 border-slate-200 text-slate-600 hover:border-[#1A8A7A]'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={dataPrivacyAgreed}
+                  onChange={(e) => {
+                    setDataPrivacyAgreed(e.target.checked);
+                    if (e.target.checked) setBookingError('');
+                  }}
+                  className="mt-0.5 rounded text-[#0E3F39] focus:ring-[#0E3F39] w-4 h-4 shrink-0 cursor-pointer"
+                />
+                <span className="leading-relaxed">
+                  I have read and agree to the{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setShowAgreementModal(true);
+                    }}
+                    className="font-bold text-[#0E3F39] underline hover:text-[#1A8A7A] cursor-pointer"
+                  >
+                    Data Privacy Consent &amp; Patient User Agreement
+                  </button>{' '}
+                  and authorize the collection and processing of my health data for appointment booking.{' '}
+                  <span className="text-rose-500 font-bold">*</span>
+                </span>
+              </label>
+
+              {bookingError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-600 font-semibold text-center">
+                  {bookingError}
+                </div>
+              )}
+            </div>
+
+            {/* STEP 0B: PATIENT TYPE SELECTION (Enabled after agreeing to Data Privacy) */}
+            <div className="w-full text-left mb-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                Select Patient Type to Continue
+              </span>
+            </div>
+
             <div className="w-full flex flex-col gap-3.5">
               
               {/* Option 1: New Patient */}
               <div
-                onClick={() => setMainStep(1)}
-                className="w-full bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 hover:border-[#1A8A7A] hover:shadow-md transition-all flex items-center justify-between gap-4 cursor-pointer text-left group"
+                onClick={() => {
+                  if (!dataPrivacyAgreed) {
+                    setBookingError('Please check and accept the Data Privacy & User Agreement above first before proceeding.');
+                    return;
+                  }
+                  setBookingError('');
+                  setMainStep(1);
+                }}
+                className={`w-full bg-white rounded-2xl p-4 sm:p-5 border transition-all flex items-center justify-between gap-4 text-left group ${
+                  dataPrivacyAgreed
+                    ? 'border-slate-200/90 hover:border-[#1A8A7A] hover:shadow-md cursor-pointer'
+                    : 'border-slate-200/60 opacity-60 cursor-not-allowed'
+                }`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 group-hover:bg-teal-50 group-hover:text-[#1A8A7A] transition-colors">
@@ -885,7 +943,7 @@ export default function PublicBookingPortal() {
                       New Patient
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                      First time visiting PIVODENT? Fill in your information and book your appointment.
+                      First time visiting {clinicInfo?.clinic_name || 'our clinic'}? Fill in your information and book your appointment.
                     </p>
                   </div>
                 </div>
@@ -894,8 +952,19 @@ export default function PublicBookingPortal() {
 
               {/* Option 2: Returning Patient */}
               <div
-                onClick={() => setShowReturningLookup(true)}
-                className="w-full bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 hover:border-[#1A8A7A] hover:shadow-md transition-all flex items-center justify-between gap-4 cursor-pointer text-left group"
+                onClick={() => {
+                  if (!dataPrivacyAgreed) {
+                    setBookingError('Please check and accept the Data Privacy & User Agreement above first before proceeding.');
+                    return;
+                  }
+                  setBookingError('');
+                  setShowReturningLookup(true);
+                }}
+                className={`w-full bg-white rounded-2xl p-4 sm:p-5 border transition-all flex items-center justify-between gap-4 text-left group ${
+                  dataPrivacyAgreed
+                    ? 'border-slate-200/90 hover:border-[#1A8A7A] hover:shadow-md cursor-pointer'
+                    : 'border-slate-200/60 opacity-60 cursor-not-allowed'
+                }`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 group-hover:bg-teal-50 group-hover:text-[#1A8A7A] transition-colors">
@@ -906,28 +975,13 @@ export default function PublicBookingPortal() {
                       Returning Patient
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                      Already registered? Enter your Patient ID to access your record and book.
+                      Already registered? Enter your Patient ID or phone number to access your record and book.
                     </p>
                   </div>
                 </div>
                 <CaretRight size={18} className="text-slate-400 group-hover:text-[#1A8A7A] shrink-0 transition-colors" />
               </div>
 
-            </div>
-
-            {/* Mock IDs footer hint from Figma design */}
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-slate-400">
-              <span>Mock IDs:</span>
-              {['P-001', 'P-002', 'P-003', 'P-004'].map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handleSelectMockPatient(id)}
-                  className="px-2 py-0.5 rounded bg-slate-100 hover:bg-teal-50 hover:text-[#0E3F39] font-medium text-slate-600 cursor-pointer transition-colors"
-                >
-                  {id}
-                </button>
-              ))}
             </div>
 
             {/* Returning Patient Lookup Modal */}
@@ -1034,7 +1088,7 @@ export default function PublicBookingPortal() {
                     {/* Connector line */}
                     {idx < 3 && (
                       <div
-                        className={`flex-1 h-[2px] mx-2 sm:mx-4 transition-colors ${
+                        className={`flex-1 h-0.5 mx-2 sm:mx-4 transition-colors ${
                           mainStep > step.num ? 'bg-[#1A8A7A]' : 'bg-slate-200'
                         }`}
                       />
@@ -1050,7 +1104,7 @@ export default function PublicBookingPortal() {
         {/* STEP 1: PERSONAL INFORMATION (Image 1 & 4) */}
         {/* ========================================================================= */}
         {mainStep === 1 && (
-          <div className="w-full max-w-2xl mx-auto space-y-5 pb-24 animate-fadeIn">
+          <div className="w-full max-w-2xl mx-auto space-y-5 pb-12 animate-fadeIn">
             
             {/* Card 1: Personal Information */}
             <div className="w-full bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-2xs space-y-4">
@@ -1066,11 +1120,20 @@ export default function PublicBookingPortal() {
                 <input
                   type="text"
                   required
+                  maxLength={150}
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    if (step1Errors.patientName) setStep1Errors((p) => ({ ...p, patientName: '' }));
+                  }}
                   placeholder="Last Name, First Name Middle Name"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39]"
+                  className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39] ${
+                    step1Errors.patientName ? 'border-rose-400' : 'border-slate-200'
+                  }`}
                 />
+                {step1Errors.patientName && (
+                  <p className="text-[11px] text-rose-600 font-medium">{step1Errors.patientName}</p>
+                )}
               </div>
 
               {/* Date of Birth * & Age */}
@@ -1082,10 +1145,19 @@ export default function PublicBookingPortal() {
                   <input
                     type="date"
                     required
+                    max={minDateStr}
                     value={birthDate}
-                    onChange={(e) => setBirthDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39]"
+                    onChange={(e) => {
+                      setBirthDate(e.target.value);
+                      if (step1Errors.birthDate) setStep1Errors((p) => ({ ...p, birthDate: '' }));
+                    }}
+                    className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39] ${
+                      step1Errors.birthDate ? 'border-rose-400' : 'border-slate-200'
+                    }`}
                   />
+                  {step1Errors.birthDate && (
+                    <p className="text-[11px] text-rose-600 font-medium">{step1Errors.birthDate}</p>
+                  )}
                 </div>
 
                 <div className="space-y-1">
@@ -1095,7 +1167,7 @@ export default function PublicBookingPortal() {
                   <input
                     type="text"
                     readOnly
-                    value={age}
+                    value={effectiveAge}
                     placeholder="Auto-calculated"
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600 cursor-not-allowed select-none"
                   />
@@ -1141,11 +1213,20 @@ export default function PublicBookingPortal() {
                 <input
                   type="text"
                   required
+                  maxLength={255}
                   value={address}
-                  onChange={(e) => setAddress(e.target.value)}
+                  onChange={(e) => {
+                    setAddress(e.target.value);
+                    if (step1Errors.address) setStep1Errors((p) => ({ ...p, address: '' }));
+                  }}
                   placeholder="Street, Barangay, City, Province"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39]"
+                  className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39] ${
+                    step1Errors.address ? 'border-rose-400' : 'border-slate-200'
+                  }`}
                 />
+                {step1Errors.address && (
+                  <p className="text-[11px] text-rose-600 font-medium">{step1Errors.address}</p>
+                )}
               </div>
 
               {/* Contact & Email */}
@@ -1157,11 +1238,20 @@ export default function PublicBookingPortal() {
                   <input
                     type="tel"
                     required
+                    maxLength={25}
                     value={contact}
-                    onChange={(e) => setContact(e.target.value)}
+                    onChange={(e) => {
+                      setContact(e.target.value);
+                      if (step1Errors.contactNumber) setStep1Errors((p) => ({ ...p, contactNumber: '' }));
+                    }}
                     placeholder="0917-123-4567"
-                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39]"
+                    className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39] ${
+                      step1Errors.contactNumber ? 'border-rose-400' : 'border-slate-200'
+                    }`}
                   />
+                  {step1Errors.contactNumber && (
+                    <p className="text-[11px] text-rose-600 font-medium">{step1Errors.contactNumber}</p>
+                  )}
                 </div>
 
                 <div className="space-y-1">
@@ -1170,11 +1260,20 @@ export default function PublicBookingPortal() {
                   </label>
                   <input
                     type="email"
+                    maxLength={255}
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (step1Errors.email) setStep1Errors((p) => ({ ...p, email: '' }));
+                    }}
                     placeholder="patient@example.com"
-                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39]"
+                    className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39] ${
+                      step1Errors.email ? 'border-rose-400' : 'border-slate-200'
+                    }`}
                   />
+                  {step1Errors.email && (
+                    <p className="text-[11px] text-rose-600 font-medium">{step1Errors.email}</p>
+                  )}
                 </div>
               </div>
 
@@ -1221,20 +1320,31 @@ export default function PublicBookingPortal() {
                 <textarea
                   required
                   rows={3}
+                  maxLength={500}
                   value={reasonForConsultation}
-                  onChange={(e) => setReasonForConsultation(e.target.value)}
+                  onChange={(e) => {
+                    setReasonForConsultation(e.target.value);
+                    if (step1Errors.reason) setStep1Errors((p) => ({ ...p, reason: '' }));
+                  }}
                   placeholder="Describe your main concern or chief complaint..."
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39] resize-none"
+                  className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0E3F39] resize-none ${
+                    step1Errors.reason ? 'border-rose-400' : 'border-slate-200'
+                  }`}
                 />
+                {step1Errors.reason && (
+                  <p className="text-[11px] text-rose-600 font-medium">{step1Errors.reason}</p>
+                )}
               </div>
             </div>
 
             {bookingError && (
-              <p className="text-xs text-rose-600 font-medium text-center">{bookingError}</p>
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-600 font-semibold text-center">
+                {bookingError}
+              </div>
             )}
 
-            {/* Bottom Action Bar */}
-            <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-6 sm:px-12 py-3 flex items-center justify-between z-30 shadow-md">
+            {/* Sticky & Always-Visible Action Bar */}
+            <div className="sticky bottom-3 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-2xl px-4 sm:px-6 py-3.5 flex items-center justify-between z-20 shadow-lg">
               <button
                 type="button"
                 onClick={() => setMainStep(0)}
@@ -1247,16 +1357,26 @@ export default function PublicBookingPortal() {
               <button
                 type="button"
                 onClick={() => {
-                  if (!fullName.trim() || !contact.trim()) {
-                    setBookingError('Please fill in your Full Name and Contact Number.');
+                  const check = validateWithSchema(publicBookingStep1Schema, {
+                    patientName: fullName,
+                    email,
+                    contactNumber: contact,
+                    birthDate,
+                    address,
+                    reason: reasonForConsultation,
+                  });
+                  if (!check.success) {
+                    setStep1Errors(check.errors);
+                    setBookingError(Object.values(check.errors)[0] || 'Please fill in all required fields.');
                     return;
                   }
+                  setStep1Errors({});
                   setBookingError('');
                   setMainStep(2);
                 }}
-                className="px-7 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                className="px-7 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               >
-                <span>Continue</span>
+                <span>Continue to Dental History</span>
                 <CaretRight size={14} weight="bold" />
               </button>
             </div>
@@ -1268,7 +1388,7 @@ export default function PublicBookingPortal() {
         {/* STEP 2: DENTAL HISTORY */}
         {/* ========================================================================= */}
         {mainStep === 2 && (
-          <div className="w-full max-w-2xl mx-auto space-y-5 pb-24 animate-fadeIn">
+          <div className="w-full max-w-2xl mx-auto space-y-5 pb-12 animate-fadeIn">
             <div className="w-full bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-2xs space-y-4">
               <h3 className="text-sm font-bold text-[#0E3F39] pb-2 border-b border-slate-100">
                 Dental History
@@ -1350,8 +1470,8 @@ export default function PublicBookingPortal() {
               </div>
             </div>
 
-            {/* Bottom Action Bar */}
-            <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-6 sm:px-12 py-3 flex items-center justify-between z-30 shadow-md">
+            {/* Sticky & Always-Visible Action Bar */}
+            <div className="sticky bottom-3 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-2xl px-4 sm:px-6 py-3.5 flex items-center justify-between z-20 shadow-lg">
               <button
                 type="button"
                 onClick={() => setMainStep(1)}
@@ -1364,9 +1484,9 @@ export default function PublicBookingPortal() {
               <button
                 type="button"
                 onClick={() => setMainStep(3)}
-                className="px-7 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                className="px-7 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               >
-                <span>Continue</span>
+                <span>Continue to Medical History</span>
                 <CaretRight size={14} weight="bold" />
               </button>
             </div>
@@ -1377,7 +1497,7 @@ export default function PublicBookingPortal() {
         {/* STEP 3: MEDICAL HISTORY */}
         {/* ========================================================================= */}
         {mainStep === 3 && (
-          <div className="w-full max-w-2xl mx-auto space-y-5 pb-24 animate-fadeIn">
+          <div className="w-full max-w-2xl mx-auto space-y-5 pb-12 animate-fadeIn">
             <div className="w-full bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-2xs space-y-4">
               <h3 className="text-sm font-bold text-[#0E3F39] pb-2 border-b border-slate-100">
                 Medical History
@@ -1504,8 +1624,8 @@ export default function PublicBookingPortal() {
               </div>
             </div>
 
-            {/* Bottom Action Bar */}
-            <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-6 sm:px-12 py-3 flex items-center justify-between z-30 shadow-md">
+            {/* Sticky & Always-Visible Action Bar */}
+            <div className="sticky bottom-3 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-2xl px-4 sm:px-6 py-3.5 flex items-center justify-between z-20 shadow-lg">
               <button
                 type="button"
                 onClick={() => setMainStep(2)}
@@ -1521,9 +1641,9 @@ export default function PublicBookingPortal() {
                   setMainStep(4);
                   setBookingSubStep(1);
                 }}
-                className="px-7 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                className="px-7 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               >
-                <span>Continue</span>
+                <span>Continue to Booking</span>
                 <CaretRight size={14} weight="bold" />
               </button>
             </div>
@@ -1534,7 +1654,7 @@ export default function PublicBookingPortal() {
         {/* STEP 4: BOOK APPOINTMENT (Sub-steps: Service, Dentist, Date/Time, Confirm) */}
         {/* ========================================================================= */}
         {mainStep === 4 && (
-          <div className="w-full max-w-2xl mx-auto space-y-5 pb-24 animate-fadeIn">
+          <div className="w-full max-w-2xl mx-auto space-y-5 pb-12 animate-fadeIn">
             
             {/* Booking Sub-stepper matching Figma Image 3 */}
             <div className="w-full bg-white rounded-xl p-3 border border-slate-200/80 flex items-center justify-between text-xs font-semibold shadow-3xs">
@@ -1614,7 +1734,7 @@ export default function PublicBookingPortal() {
                 {/* Service Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {filteredServices.map((srv) => {
-                    const isSelected = selectedService?.id === srv.id;
+                    const isSelected = activeService?.id === srv.id;
                     return (
                       <div
                         key={srv.id}
@@ -1725,13 +1845,6 @@ export default function PublicBookingPortal() {
                     );
                   })}
                 </div>
-
-                {/* Pagination carousel dots from Figma Image 3 */}
-                <div className="flex items-center justify-center gap-1.5 pt-4">
-                  <span className="w-2 h-2 rounded-full bg-[#0E3F39]" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
-                </div>
               </div>
             )}
 
@@ -1817,7 +1930,7 @@ export default function PublicBookingPortal() {
                   {availableDates.length > 0 ? (
                     <div className="flex items-center gap-2.5 overflow-x-auto pb-2">
                       {availableDates.map((item) => {
-                        const isSelected = selectedDate === item.dateStr;
+                        const isSelected = activeSelectedDate === item.dateStr;
                         const hasLoadedSlots = slotsData && Object.keys(slotsData).length > 0;
                         const slotsForDay = slotsData[item.dateStr];
                         const isFullyBooked = hasLoadedSlots && (!slotsForDay || slotsForDay.length === 0);
@@ -1827,7 +1940,7 @@ export default function PublicBookingPortal() {
                             key={item.dateStr}
                             type="button"
                             onClick={() => handleDateSelect(item.dateStr)}
-                            className={`p-3 rounded-2xl border text-center shrink-0 transition-all cursor-pointer min-w-[76px] ${
+                            className={`p-3 rounded-2xl border text-center shrink-0 transition-all cursor-pointer min-w-19 ${
                               isSelected
                                 ? 'bg-[#0E3F39] text-white border-[#0E3F39] shadow-xs scale-102 ring-2 ring-teal-600/30'
                                 : isFullyBooked
@@ -1859,7 +1972,7 @@ export default function PublicBookingPortal() {
                 <div className="space-y-2 pt-2">
                   <div className="flex items-center justify-between">
                     <label className="block text-xs font-semibold text-slate-700">
-                      Available Time Slots for {selectedDate ? new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Selected Date'}
+                      Available Time Slots for {activeSelectedDate ? new Date(activeSelectedDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Selected Date'}
                     </label>
                     {availableTimeSlots.length > 0 && (
                       <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60">
@@ -1876,7 +1989,7 @@ export default function PublicBookingPortal() {
                   ) : availableTimeSlots.length > 0 ? (
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                       {availableTimeSlots.map((slot) => {
-                        const isSelected = selectedTime === slot;
+                        const isSelected = activeSelectedTime === slot;
                         const [hh, mm] = slot.split(':');
                         const hourNum = parseInt(hh, 10);
                         const ampm = hourNum >= 12 ? 'PM' : 'AM';
@@ -1932,7 +2045,7 @@ export default function PublicBookingPortal() {
 
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <span className="text-xs text-slate-400 font-medium">Service</span>
-                    <span className="text-xs font-bold text-[#0E3F39]">{selectedService?.service_name}</span>
+                    <span className="text-xs font-bold text-[#0E3F39]">{activeService?.service_name}</span>
                   </div>
 
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -1948,39 +2061,28 @@ export default function PublicBookingPortal() {
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <span className="text-xs text-slate-400 font-medium">Date & Time</span>
                     <span className="text-xs font-bold text-slate-900">
-                      {selectedDate} at {selectedTime}
+                      {activeSelectedDate} at {activeSelectedTime}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-slate-400 font-medium">Estimated Fee</span>
                     <span className="font-extrabold text-sm text-[#0E3F39]">
-                      ₱{(selectedService?.price || 0).toLocaleString()}
+                      ₱{(activeService?.price || 0).toLocaleString()}
                     </span>
                   </div>
                 </div>
 
-                {/* Policy Agreement Checkbox */}
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-600 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={policyAgreed}
-                    onChange={(e) => setPolicyAgreed(e.target.checked)}
-                    className="mt-0.5 rounded text-[#0E3F39] focus:ring-[#0E3F39] w-4 h-4"
-                  />
-                  <span>
-                    I confirm that the personal and medical details provided are accurate. I agree to the clinic booking and cancellation policies.
-                  </span>
-                </label>
-
                 {bookingError && (
-                  <p className="text-xs text-rose-600 font-medium text-center">{bookingError}</p>
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-600 font-semibold text-center">
+                    {bookingError}
+                  </div>
                 )}
               </div>
             )}
 
-            {/* Bottom Action Bar */}
-            <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-6 sm:px-12 py-3 flex items-center justify-between z-30 shadow-md">
+            {/* Sticky & Always-Visible Action Bar */}
+            <div className="sticky bottom-3 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-2xl px-4 sm:px-6 py-3.5 flex items-center justify-between z-20 shadow-lg">
               <button
                 type="button"
                 onClick={() => {
@@ -1999,14 +2101,14 @@ export default function PublicBookingPortal() {
               {bookingSubStep < 4 ? (
                 <button
                   type="button"
-                  disabled={bookingSubStep === 3 && (!selectedTime || availableTimeSlots.length === 0)}
+                  disabled={bookingSubStep === 3 && (!activeSelectedTime || availableTimeSlots.length === 0)}
                   onClick={() => {
-                    if (bookingSubStep === 3 && (!selectedTime || availableTimeSlots.length === 0)) {
+                    if (bookingSubStep === 3 && (!activeSelectedTime || availableTimeSlots.length === 0)) {
                       return;
                     }
                     setBookingSubStep((prev) => prev + 1);
                   }}
-                  className="px-7 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-7 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <span>Continue</span>
                   <CaretRight size={14} weight="bold" />
@@ -2014,9 +2116,9 @@ export default function PublicBookingPortal() {
               ) : (
                 <button
                   type="button"
-                  disabled={isSubmitting || !policyAgreed}
+                  disabled={isSubmitting}
                   onClick={handleFinalBookingSubmit}
-                  className="px-8 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-8 py-2.5 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <span>{isSubmitting ? 'Booking...' : 'Book Appointment'}</span>
                   <Check size={14} weight="bold" />
@@ -2048,7 +2150,7 @@ export default function PublicBookingPortal() {
 
             {/* Messenger Return / Flow Banner */}
             {confirmationData.isFromMessenger && (
-              <div className="w-full mb-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl p-4 text-left shadow-2xs">
+              <div className="w-full mb-4 bg-linear-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl p-4 text-left shadow-2xs">
                 {!chatEnded ? (
                   <>
                     <div className="flex items-center gap-2 mb-2">
@@ -2214,16 +2316,29 @@ export default function PublicBookingPortal() {
                   </p>
                   <textarea
                     rows={2}
+                    maxLength={500}
                     value={cancelReasonInput}
-                    onChange={(e) => setCancelReasonInput(e.target.value)}
+                    onChange={(e) => {
+                      setCancelReasonInput(e.target.value);
+                      if (cancelError) setCancelError('');
+                    }}
                     placeholder="e.g. Schedule conflict or personal emergency..."
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-rose-500 resize-none"
                   />
 
+                  {cancelError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-600 font-semibold">
+                      {cancelError}
+                    </div>
+                  )}
+
                   <div className="flex items-center gap-2 pt-2">
                     <button
                       type="button"
-                      onClick={() => setShowCancelModal(false)}
+                      onClick={() => {
+                        setCancelError('');
+                        setShowCancelModal(false);
+                      }}
                       className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                     >
                       Keep Booking
@@ -2245,31 +2360,119 @@ export default function PublicBookingPortal() {
         )}
 
       </main>
+
+      {/* Data Privacy & Patient User Agreement Modal (RA 10173 Compliant) */}
+      {showAgreementModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden text-left">
+            {/* Modal Header */}
+            <div className="px-6 py-4 bg-[#0E3F39] text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck size={22} weight="fill" className="text-teal-300 shrink-0" />
+                <div>
+                  <h3 className="text-sm font-bold leading-tight">
+                    Data Privacy &amp; Patient User Agreement
+                  </h3>
+                  <p className="text-[11px] text-teal-200">
+                    Republic Act No. 10173 (Data Privacy Act of 2012)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAgreementModal(false)}
+                className="p-1.5 rounded-lg text-teal-100 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <X size={18} weight="bold" />
+              </button>
+            </div>
+
+            {/* Modal Scrollable Body */}
+            <div className="p-6 overflow-y-auto space-y-4 text-xs text-slate-600 leading-relaxed">
+              <div className="space-y-1.5">
+                <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+                  1. Collection of Personal &amp; Health Information
+                </h4>
+                <p>
+                  By filling out the patient intake and booking form of{' '}
+                  <strong className="text-slate-800">{clinicInfo?.clinic_name || 'the Dental Clinic'}</strong>, you
+                  voluntarily provide your personal data (full name, birth date, contact number, email, address, occupation)
+                  as well as sensitive health information (dental history, medical conditions, allergies, and medications).
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+                  2. Purpose of Data Processing
+                </h4>
+                <p>
+                  Your information is collected and processed strictly for legitimate clinical and administrative purposes, including:
+                </p>
+                <ul className="list-disc pl-5 space-y-1 text-slate-600">
+                  <li>Creating and maintaining your Electronic Health Record (EHR) and clinical dental chart;</li>
+                  <li>Evaluating your medical history, drug allergies, and health status for safe dental procedures;</li>
+                  <li>Scheduling, confirming, and sending automated appointment reminders via SMS, Email, or Facebook Messenger;</li>
+                  <li>Facilitating billing, dental insurance claims, and statutory healthcare compliance.</li>
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+                  3. Data Protection &amp; Confidentiality
+                </h4>
+                <p>
+                  In compliance with the <strong>Data Privacy Act of 2012 (RA 10173)</strong>, all patient records are encrypted
+                  and stored within a secure multi-tenant clinical database powered by <strong>PIVODENT</strong>. Access is
+                  strictly restricted to your attending dentist and authorized clinic personnel. Your data will never be sold
+                  or disclosed to unauthorized third parties.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+                  4. Accuracy of Information &amp; Clinic Policies
+                </h4>
+                <p>
+                  You certify that all personal, dental, and medical details you provide are true, accurate, and complete to the
+                  best of your knowledge. You also agree to notify the clinic in advance if you need to reschedule or cancel your
+                  appointment in accordance with the clinic&apos;s scheduling and cancellation policies.
+                </p>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowAgreementModal(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDataPrivacyAgreed(true);
+                  setBookingError('');
+                  setShowAgreementModal(false);
+                }}
+                className="px-5 py-2 rounded-xl bg-[#0E3F39] hover:bg-[#15534b] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Check size={14} weight="bold" />
+                <span>I Understand &amp; Agree</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
  
       {/* SaaS Branding Footer */}
-      <footer className="w-full py-4 px-6 border-t border-slate-200/80 bg-white/70 backdrop-blur-xs mt-auto">
-        <div className="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
-          <div className="flex items-center gap-2">
-            {clinicInfo?.logo_url ? (
-              <img
-                src={clinicInfo.logo_url}
-                alt={clinicInfo.clinic_name}
-                className="w-5 h-5 rounded-md object-contain"
-              />
-            ) : (
-              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-            )}
-            <span className="text-xs font-bold text-slate-700">
-              {clinicInfo?.clinic_name || 'Dental Clinic'}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
-            <span>Powered by</span>
-            <span className="font-bold text-[#0E3F39] tracking-tight">PIVODENT</span>
-            <span className="text-slate-300">•</span>
-            <span className="text-slate-400">Clinic Management & Real-Time Booking System</span>
-          </div>
+      <footer className="w-full py-3.5 px-6 border-t border-slate-200/80 bg-white/70 backdrop-blur-xs mt-auto">
+        <div className="max-w-4xl mx-auto flex items-center justify-center text-[11px] text-slate-500 font-medium gap-1.5">
+          <span>Powered by</span>
+          <span className="font-bold text-[#0E3F39] tracking-tight">PIVODENT</span>
+          <span className="text-slate-300">•</span>
+          <span className="text-slate-400">Clinic Management &amp; Real-Time Booking System</span>
         </div>
       </footer>
 
