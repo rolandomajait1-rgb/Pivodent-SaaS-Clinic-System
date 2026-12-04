@@ -1,7 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { login as apiLogin, googleLogin as apiGoogleLogin, forgotPassword as apiForgotPassword } from '../../api';
+import {
+  login as apiLogin,
+  googleLogin as apiGoogleLogin,
+  forgotPassword as apiForgotPassword,
+  resendVerification as apiResendVerification,
+} from '../../api';
 import { useNotifications } from '../../context/NotificationContext';
 import assets from '../../assets';
+import { noCopyPasteProps } from '../../utils/clipboardGuard';
+import { loginSchema, validateWithSchema } from '../../validation/schemas';
 
 const FEATURES = [
   { icon: 'calendar_month',  label: 'Smart Scheduling',   desc: 'Appointment Booking' },
@@ -16,6 +23,10 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading]       = useState(false);
   const [error, setError]               = useState('');
+  const [fieldErrors, setFieldErrors]   = useState({});
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
+  const [resendLoading, setResendLoading]     = useState(false);
+  const [resendCooldown, setResendCooldown]   = useState(0);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [authData, setAuthData]         = useState(null);
   const formRef = useRef(null);
@@ -69,7 +80,7 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
       // If script is not yet present, inject it dynamically
       if (!document.querySelector('script[src*="accounts.google.com/gsi/client"]')) {
         const script = document.createElement('script');
-        script.src = 'https://accounts.google.com/gsi/client';
+        script.src = 'https://accounts.google.com/gsi/client?hl=en';
         script.async = true;
         script.defer = true;
         document.head.appendChild(script);
@@ -87,13 +98,16 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
 
     const btn = document.getElementById('googleSignInBtn');
     if (btn) {
+      btn.innerHTML = '';
+      const targetWidth = Math.min(400, Math.max(260, btn.parentElement?.offsetWidth || 400));
       window.google.accounts.id.renderButton(btn, {
         theme: 'outline',
         size: 'large',
-        width: 340,
-        shape: 'pill',
+        width: targetWidth,
+        shape: 'rectangular',
         logo_alignment: 'center',
         text: 'signin_with',
+        locale: 'en',
       });
       setIsGoogleLoaded(true);
     }
@@ -113,22 +127,55 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
     return () => clearTimeout(t);
   }, [initGoogle]);
 
+  /* Resend verification cooldown timer */
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
+  const handleResendVerification = async () => {
+    if (!unverifiedEmail || resendCooldown > 0 || resendLoading) return;
+    setResendLoading(true);
+    try {
+      await apiResendVerification(unverifiedEmail);
+      showToast('A fresh verification link has been sent to your email.', 'success');
+      setResendCooldown(60);
+    } catch (err) {
+      showToast(err.message || 'Failed to resend verification email.', 'error');
+    } finally {
+      setResendLoading(false);
+    }
+  };
+
   /* Form submit */
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!email || !password) { 
-      const msg = 'Please fill in all fields.';
+    setFieldErrors({});
+    setUnverifiedEmail('');
+    const check = validateWithSchema(loginSchema, { email, password });
+    if (!check.success) {
+      setFieldErrors(check.errors);
+      const msg = Object.values(check.errors)[0] || 'Please fill in all fields.';
       setError(msg);
       showToast(msg, 'warning');
-      return; 
+      return;
     }
     setIsLoading(true);
     try {
-      const data = await apiLogin(email, password);
+      const data = await apiLogin(check.data.email, check.data.password);
       setAuthData(data);
       setShowSuccessModal(true);
     } catch (err) {
+      if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
+        setFieldErrors(err.fieldErrors);
+      }
+      if (err.data?.requires_verification) {
+        setUnverifiedEmail(err.data?.email || check.data.email);
+      }
       const errorMsg = err.message || 'Invalid credentials. Please try again.';
       setError(errorMsg);
       showToast(errorMsg, 'error');
@@ -137,14 +184,22 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
     }
   };
 
-  const handleProceed = () => {
+  const handleProceed = useCallback(() => {
     if (authData) {
       onLogin(authData);
     }
-  };
+  }, [authData, onLogin]);
+
+  useEffect(() => {
+    if (!showSuccessModal || !authData) return;
+    const timer = setTimeout(() => {
+      handleProceed();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [showSuccessModal, authData, handleProceed]);
 
   return (
-    <div className="min-h-screen flex bg-white text-slate-900 font-sans relative overflow-x-hidden">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-white text-slate-900 font-sans relative overflow-x-hidden">
       
       {/* ════════════════════════════════════════════════
           SUCCESS MODAL (Matches user reference design)
@@ -182,6 +237,9 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </button>
+            <p className="text-[12px] text-slate-400 font-medium mt-4">
+              Opening your dashboard...
+            </p>
           </div>
         </div>
       )}
@@ -189,7 +247,7 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
       {/* ════════════════════════════════════════════════
           LEFT  —  Brand Visual Panel (Matches user mockup)
       ════════════════════════════════════════════════ */}
-      <div className="hidden lg:flex lg:w-[50%] xl:w-[52%] relative flex-col justify-between p-12 xl:p-16 overflow-hidden select-none">
+      <div className="hidden lg:flex lg:w-[50%] xl:w-[52%] lg:h-full relative flex-col justify-between p-8 xl:p-11 overflow-hidden select-none">
         
         {/* Background Dentist Image */}
         <div 
@@ -207,36 +265,36 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
         <div className="relative z-10">
           <button
             onClick={onBack}
-            className="inline-flex items-center bg-white px-5 py-2 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.18)] border border-white/80 transition-transform hover:scale-102 cursor-pointer"
+            className="inline-flex items-center bg-white px-5 py-1.5 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.18)] border border-white/80 transition-transform hover:scale-102 cursor-pointer"
           >
-            <img src={assets.pivodentLogo} alt="Pivodent Logo" className="h-9 w-auto object-contain block" />
+            <img src={assets.pivodentLogo} alt="Pivodent Logo" className="h-8 w-auto object-contain block" />
           </button>
         </div>
 
         {/* Middle: Headline + Paragraph */}
-        <div className="relative z-10 my-auto py-12 max-w-lg">
-          <h2 className="text-[38px] xl:text-[46px] font-black text-white leading-[1.12] tracking-tight mb-5 drop-shadow-sm">
+        <div className="relative z-10 my-auto py-4 max-w-lg">
+          <h2 className="text-[36px] xl:text-[42px] font-black text-white leading-[1.1] tracking-tight mb-3.5 drop-shadow-sm">
             Orchestrate<br />
             healthcare<br />
             with clarity.
           </h2>
-          <p className="text-white/85 text-[15px] xl:text-[16px] font-medium leading-relaxed max-w-md drop-shadow-xs">
+          <p className="text-white/85 text-[14.5px] xl:text-[15.5px] font-medium leading-relaxed max-w-md drop-shadow-xs">
             The precision-built dental management platform trusted by modern clinics to eliminate administrative friction.
           </p>
         </div>
 
         {/* Bottom: 3 Rounded Feature Icons List */}
-        <div className="relative z-10 space-y-3.5">
+        <div className="relative z-10 space-y-2.5">
           {FEATURES.map(({ icon, label, desc }) => (
-            <div key={label} className="flex items-center gap-3.5 group">
-              <div className="w-10 h-10 rounded-xl bg-white/90 backdrop-blur-md flex items-center justify-center shrink-0 shadow-sm border border-white/40">
-                <span className="material-symbols-outlined text-[#004E47]" style={{ fontSize: '20px', fontVariationSettings: "'FILL' 1" }}>
+            <div key={label} className="flex items-center gap-3 group">
+              <div className="w-9 h-9 rounded-xl bg-white/90 backdrop-blur-md flex items-center justify-center shrink-0 shadow-sm border border-white/40">
+                <span className="material-symbols-outlined text-[#004E47]" style={{ fontSize: '19px', fontVariationSettings: "'FILL' 1" }}>
                   {icon}
                 </span>
               </div>
               <div>
-                <p className="text-[13.5px] font-bold text-white leading-tight drop-shadow-xs">{label}</p>
-                <p className="text-[12px] text-white/80 font-medium">{desc}</p>
+                <p className="text-[13px] font-bold text-white leading-tight drop-shadow-xs">{label}</p>
+                <p className="text-[11.5px] text-white/80 font-medium">{desc}</p>
               </div>
             </div>
           ))}
@@ -246,10 +304,10 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
       {/* ════════════════════════════════════════════════
           RIGHT  —  Form Panel (Matches user mockup)
       ════════════════════════════════════════════════ */}
-      <div className="flex-1 flex flex-col justify-between p-6 sm:p-10 lg:p-14 xl:p-16 min-h-screen bg-white relative">
+      <div className="flex-1 flex flex-col justify-between p-6 sm:p-8 lg:px-12 lg:py-7 xl:px-14 xl:py-8 min-h-screen lg:min-h-0 lg:h-full lg:overflow-y-auto bg-white relative">
         
         {/* Top: Back to site button */}
-        <div className="flex justify-between items-center w-full">
+        <div className="flex justify-between items-center w-full shrink-0">
           <button
             onClick={onBack}
             className="inline-flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-700 transition-colors cursor-pointer group"
@@ -265,58 +323,95 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
         </div>
 
         {/* Centered Form Body */}
-        <div className="flex-1 flex items-center justify-center py-10">
+        <div className="flex-1 flex items-center justify-center py-4 lg:py-2">
           <div
             ref={formRef}
-            className="w-full max-w-105"
+            className="w-full max-w-[400px]"
             style={{ opacity: 0, transform: 'translateY(16px)', transition: 'opacity 0.4s ease-out, transform 0.4s ease-out' }}
           >
             {/* Header */}
-            <div className="mb-8">
-              <h1 className="text-[34px] sm:text-[38px] font-black text-slate-950 tracking-tight leading-tight mb-2">
+            <div className="mb-5">
+              <h1 className="text-[30px] sm:text-[34px] font-black text-slate-950 tracking-tight leading-tight mb-1.5">
                 Welcome back
               </h1>
-              <p className="text-[14.5px] text-slate-500 font-medium">
+              <p className="text-[14px] text-slate-500 font-medium">
                 Sign in to your <strong className="text-slate-900 font-bold">Pivodent</strong> workspace.
               </p>
             </div>
 
             {/* Error banner */}
             {error && (
-              <div className="flex items-center gap-3 px-4 py-3 rounded-xl mb-6 text-[13px] font-semibold bg-red-50 text-red-700 border border-red-200">
-                <span className="material-symbols-outlined text-red-600" style={{ fontSize: '18px' }}>error</span>
-                <span>{error}</span>
+              <div className="flex flex-col gap-2.5 px-4 py-2.5 rounded-xl mb-4 text-[12.5px] font-semibold bg-red-50 text-red-700 border border-red-200">
+                <div className="flex items-center gap-3">
+                  <span className="material-symbols-outlined text-red-600 shrink-0" style={{ fontSize: '18px' }}>error</span>
+                  <span>{error}</span>
+                </div>
+                {unverifiedEmail && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-red-200/70">
+                    <span className="text-[12px] font-medium text-red-700/90">
+                      Need a new verification link?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleResendVerification}
+                      disabled={resendCooldown > 0 || resendLoading}
+                      className={`px-3 py-1.5 rounded-lg text-[12px] font-bold transition-colors ${
+                        resendCooldown > 0 || resendLoading
+                          ? 'bg-red-100 text-red-400 cursor-not-allowed'
+                          : 'bg-[#004E47] text-white hover:bg-[#003b36] cursor-pointer'
+                      }`}
+                    >
+                      {resendLoading
+                        ? 'Sending...'
+                        : resendCooldown > 0
+                        ? `Resend in ${resendCooldown}s`
+                        : 'Resend Verification Email'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
             {/* Form */}
-            <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
               
               {/* Email Address */}
               <div>
                 <label 
                   htmlFor="login-email" 
-                  className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-2"
+                  className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1.5"
                 >
                   Email Address
                 </label>
                 <div className="relative">
+                  <span className="material-symbols-outlined pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                    mail
+                  </span>
                   <input
                     id="login-email"
                     type="email"
+                    maxLength={255}
                     value={email}
-                    onChange={e => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: '' }));
+                    }}
                     placeholder="you@clinic.com"
                     autoComplete="email"
                     required
-                    className="w-full h-12 px-4 rounded-xl border border-slate-200 bg-white text-[14.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs"
+                    className={`w-full h-11 pl-10 pr-4 rounded-xl border bg-white text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs ${
+                      fieldErrors.email ? 'border-red-400' : 'border-slate-200'
+                    }`}
                   />
                 </div>
+                {fieldErrors.email && (
+                  <p className="mt-1 text-[12px] text-red-600 font-medium">{fieldErrors.email}</p>
+                )}
               </div>
 
               {/* Password */}
               <div>
-                <div className="flex justify-between items-center mb-2">
+                <div className="flex justify-between items-center mb-1.5">
                   <label 
                     htmlFor="login-password" 
                     className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700"
@@ -337,36 +432,50 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
                   </button>
                 </div>
                 <div className="relative">
+                  <span className="material-symbols-outlined pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                    lock
+                  </span>
                   <input
                     id="login-password"
                     type={showPassword ? 'text' : 'password'}
+                    maxLength={255}
                     value={password}
-                    onChange={e => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: '' }));
+                    }}
                     placeholder="••••••••"
                     autoComplete="current-password"
+                    {...noCopyPasteProps}
                     required
-                    className="w-full h-12 pl-4 pr-11 rounded-xl border border-slate-200 bg-white text-[14.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs"
+                    className={`w-full h-11 pl-10 pr-11 rounded-xl border bg-white text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs ${
+                      fieldErrors.password ? 'border-red-400' : 'border-slate-200'
+                    }`}
                   />
                   <button
                     type="button"
                     tabIndex={-1}
                     onClick={() => setShowPassword(p => !p)}
                     className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer transition-colors p-1"
-                    aria-label="Toggle password visibility"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    title={showPassword ? 'Hide password' : 'Show password'}
                   >
                     <span className="material-symbols-outlined text-[19px]">
-                      {showPassword ? 'visibility_off' : 'visibility'}
+                      {showPassword ? 'visibility' : 'visibility_off'}
                     </span>
                   </button>
                 </div>
+                {fieldErrors.password && (
+                  <p className="mt-1 text-[12px] text-red-600 font-medium">{fieldErrors.password}</p>
+                )}
               </div>
 
               {/* Primary Sign In Button */}
-              <div className="pt-2">
+              <div className="pt-1">
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full h-12 rounded-xl font-bold text-[13.5px] uppercase tracking-widest text-white bg-[#00453f] hover:bg-[#003430] active:scale-[0.99] flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(0,69,63,0.22)] hover:shadow-[0_8px_25px_rgba(0,69,63,0.32)] transition-all cursor-pointer group"
+                  className="w-full h-11 rounded-xl font-bold text-[13px] uppercase tracking-widest text-white bg-[#00453f] hover:bg-[#003430] active:scale-[0.99] flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(0,69,63,0.22)] hover:shadow-[0_8px_25px_rgba(0,69,63,0.32)] transition-all cursor-pointer group"
                 >
                   {isLoading ? (
                     <>
@@ -386,15 +495,15 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
             </form>
 
             {/* Divider OR */}
-            <div className="flex items-center gap-4 my-6">
+            <div className="flex items-center gap-4 my-4">
               <div className="flex-1 h-px bg-slate-200" />
               <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">or</span>
               <div className="flex-1 h-px bg-slate-200" />
             </div>
 
-            {/* Google OAuth Button - Single Rendering */}
+            {/* Google OAuth Button - Full-width aligned with form */}
             <div className="w-full">
-              <div id="googleSignInBtn" className={isGoogleLoaded ? 'w-full flex justify-center' : 'hidden'} />
+              <div id="googleSignInBtn" className={isGoogleLoaded ? 'w-full flex justify-center overflow-hidden rounded-xl' : 'hidden'} />
               {!isGoogleLoaded && (
                 <button
                   type="button"
@@ -411,7 +520,7 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
                       showToast('Connecting to Google services... Please click again in a moment.', 'info');
                     }
                   }}
-                  className="w-full h-12 rounded-xl border border-slate-200 hover:bg-slate-50 active:bg-slate-100 text-slate-700 font-semibold text-[14px] flex items-center justify-center gap-3 transition-colors cursor-pointer shadow-2xs"
+                  className="w-full h-11 rounded-xl border border-slate-200 hover:bg-slate-50 active:bg-slate-100 text-slate-700 font-semibold text-[13.5px] flex items-center justify-center gap-3 transition-colors cursor-pointer shadow-2xs"
                 >
                   <svg className="w-4 h-4" viewBox="0 0 24 24">
                     <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -425,7 +534,7 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
             </div>
 
             {/* Bottom: Switch to Register */}
-            <p className="text-center text-[13px] text-slate-500 mt-8 font-medium">
+            <p className="text-center text-[13px] text-slate-500 mt-5 font-medium">
               Don&apos;t have an account?{' '}
               <button 
                 type="button" 
@@ -439,58 +548,93 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
         </div>
 
         {/* Bottom Placeholder / Legal spacer */}
-        <div className="w-full text-center text-[11px] text-slate-400">
+        <div className="w-full text-center text-[11px] text-slate-400 shrink-0">
           © 2026 Pivodent SaaS. All rights reserved.
         </div>
       </div>
 
-      {/* ── Forgot Password Modal ── */}
+      {/* ── Forgot Password Modal (Pivodent Design) ── */}
       {showForgotModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative">
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-[3.5px] bg-[rgba(54,73,70,0.5)] flex items-center justify-center p-4 animate-in fade-in duration-200"
+          style={{ fontFamily: "'DM Sans', sans-serif" }}
+        >
+          <div className="bg-white border border-[#dfeae8] rounded-[14px] p-[28px] max-w-[450px] w-full shadow-[0px_22px_60px_0px_rgba(23,61,57,0.25)] relative flex flex-col">
             <button
+              type="button"
               onClick={() => setShowForgotModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer p-1 rounded-lg hover:bg-slate-100"
+              className="absolute right-[18px] top-[14px] text-[#839896] hover:text-[#102f2e] text-[28px] leading-[28px] cursor-pointer transition-colors"
+              aria-label="Close"
             >
-              <span className="material-symbols-outlined text-[20px]">close</span>
+              ×
             </button>
 
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-[#004E47]/10 flex items-center justify-center text-[#004E47]">
-                <span className="material-symbols-outlined text-[22px]">lock_reset</span>
+            <div className="flex items-center gap-[14px] pr-6">
+              <div className="bg-[#eef8f7] border border-[#cde2df] rounded-[10px] size-[44px] flex items-center justify-center shrink-0 text-[#004E47]">
+                <span className="material-symbols-outlined text-[22px]">
+                  {forgotSent ? 'mark_email_read' : 'lock_reset'}
+                </span>
               </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Reset Your Password</h3>
-                <p className="text-xs text-slate-500">We will email you a secure link to reset it.</p>
+              <div className="flex flex-col">
+                <span className="text-[#1a8a7a] text-[9.5px] font-bold tracking-[1.15px] uppercase leading-[14px]">
+                  Password Recovery
+                </span>
+                <h3 className="text-[#102f2e] text-[18px] font-semibold leading-[26px] pt-[1px]">
+                  {forgotSent ? 'Check your inbox' : 'Reset your password'}
+                </h3>
               </div>
             </div>
 
             {forgotSent ? (
-              <div className="py-4 text-center">
-                <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3">
-                  <span className="material-symbols-outlined text-[28px]">mark_email_read</span>
+              <div className="mt-[18px] flex flex-col gap-4">
+                <div className="bg-[#f2f8f7] border border-[#dfeae8] rounded-[10px] p-[14px] space-y-2.5">
+                  <p className="text-[#315451] text-[12.5px] leading-[18px]">
+                    If an account is registered with the email below, we have sent a password reset link:
+                  </p>
+                  <div className="flex items-center gap-2 bg-white border border-[#d6e7e4] rounded-[8px] px-3 py-2">
+                    <span className="material-symbols-outlined text-[#1a8a7a] text-[16px] shrink-0">mail</span>
+                    <span className="text-[13px] font-semibold text-[#102f2e] break-all select-all">
+                      {forgotEmail}
+                    </span>
+                  </div>
+                  <p className="text-[#607a77] text-[11.5px] leading-[17px]">
+                    Check your spam folder if the email does not arrive within a few minutes.
+                  </p>
                 </div>
-                <h4 className="text-sm font-bold text-slate-900 mb-1">Check Your Inbox</h4>
-                <p className="text-xs text-slate-600 leading-relaxed mb-5">
-                  If an account exists for <strong className="text-slate-900">{forgotEmail}</strong>, we have sent a password reset link. Please check your spam folder if it doesn't arrive within a few minutes.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowForgotModal(false)}
-                  className="w-full h-11 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-colors"
-                >
-                  Close
-                </button>
+
+                <div className="flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotSent(false);
+                      setForgotError('');
+                    }}
+                    className="flex-1 h-[40px] border border-[#dfeae8] bg-white hover:bg-[#f4f8f7] text-[#315451] rounded-[9px] text-[12.5px] font-semibold transition-colors cursor-pointer"
+                  >
+                    Try Another Email
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotModal(false)}
+                    className="flex-1 h-[40px] bg-[#004E47] hover:bg-[#003b36] text-white rounded-[9px] text-[12.5px] font-semibold transition-colors cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
               </div>
             ) : (
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!forgotEmail) return;
+                  const trimmedEmail = forgotEmail.trim();
+                  if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+                    setForgotError('Please enter a valid email address.');
+                    return;
+                  }
                   setForgotLoading(true);
                   setForgotError('');
                   try {
-                    await apiForgotPassword(forgotEmail);
+                    await apiForgotPassword(trimmedEmail);
                     setForgotSent(true);
                   } catch (err) {
                     setForgotError(err.message || 'Failed to dispatch password reset email.');
@@ -498,38 +642,49 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
                     setForgotLoading(false);
                   }
                 }}
-                className="space-y-4"
+                className="mt-[18px] space-y-4"
               >
+                <div className="bg-[#f2f8f7] border border-[#dfeae8] rounded-[10px] p-[12px] text-[#315451] text-[12px] leading-[18px]">
+                  Enter the email address associated with your clinic account and we will send you a secure password reset link.
+                </div>
+
                 {forgotError && (
-                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 font-medium">
-                    {forgotError}
+                  <div className="p-[10px] bg-[#fff7f6] border border-[#f1d0cd] rounded-[9px] text-[12px] text-[#bd534d] font-medium flex items-start gap-2">
+                    <span className="material-symbols-outlined text-[16px] text-[#bd534d] shrink-0 mt-0.5">error</span>
+                    <span>{forgotError}</span>
                   </div>
                 )}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Account Email Address
+
+                <div className="flex flex-col gap-[6px]">
+                  <label className="text-[#7d9290] text-[11px] font-medium leading-[16px]">
+                    Account email address
                   </label>
                   <input
                     type="email"
                     required
+                    maxLength={255}
                     value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
+                    onChange={(e) => {
+                      setForgotEmail(e.target.value);
+                      if (forgotError) setForgotError('');
+                    }}
                     placeholder="doctor@clinic.com"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#004E47] focus:ring-2 focus:ring-[#004E47]/10"
+                    className="w-full h-[42px] px-3.5 rounded-[9px] border border-[#d3e2e0] bg-[#fbfdfd] text-[13px] text-[#102f2e] placeholder:text-[#9cb0ad] focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all"
                   />
                 </div>
-                <div className="flex gap-2.5 pt-2">
+
+                <div className="flex gap-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => setShowForgotModal(false)}
-                    className="w-1/2 h-11 border border-slate-200 text-slate-700 rounded-xl text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+                    className="w-1/2 h-[42px] border border-[#dfeae8] bg-white text-[#315451] rounded-[9px] text-[13px] font-semibold hover:bg-[#f4f8f7] transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={forgotLoading}
-                    className="w-1/2 h-11 bg-[#004E47] text-white rounded-xl text-xs font-bold hover:bg-[#003833] disabled:opacity-50 transition-colors cursor-pointer"
+                    className="w-1/2 h-[42px] bg-[#004E47] hover:bg-[#003b36] text-white rounded-[9px] text-[13px] font-semibold disabled:opacity-50 transition-colors cursor-pointer shadow-[0_2px_8px_rgba(0,78,71,0.18)]"
                   >
                     {forgotLoading ? 'Sending...' : 'Send Reset Link'}
                   </button>

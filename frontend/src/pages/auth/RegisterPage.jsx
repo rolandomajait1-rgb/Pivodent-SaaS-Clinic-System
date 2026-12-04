@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { register as apiRegister, resendVerification } from '../../api';
 import { useNotifications } from '../../context/NotificationContext';
 import assets from '../../assets';
+import { noCopyPasteProps } from '../../utils/clipboardGuard';
+import { registerSchema, validateWithSchema } from '../../validation/schemas';
 
 export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
   const { showToast } = useNotifications();
@@ -21,6 +23,7 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
   // Status State
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
@@ -63,10 +66,30 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setFieldErrors({});
 
     if (step === 1) {
-      if (!clinicName.trim() || !contactNumber.trim() || !address.trim()) {
-        const msg = 'Please fill in all clinic details.';
+      const nextErrors = {};
+      const step1Check = validateWithSchema(
+        registerSchema.pick({ clinic_name: true, phone: true }),
+        { clinic_name: clinicName, phone: contactNumber }
+      );
+      if (!step1Check.success) {
+        if (step1Check.errors.clinic_name) nextErrors.clinic_name = step1Check.errors.clinic_name;
+        if (step1Check.errors.phone) nextErrors.contact_number = step1Check.errors.phone;
+      }
+      if (!contactNumber.trim()) {
+        nextErrors.contact_number = 'Contact number is required.';
+      }
+      if (!address.trim() || address.trim().length < 3) {
+        nextErrors.address = 'Clinic address is required (at least 3 characters).';
+      } else if (address.trim().length > 255) {
+        nextErrors.address = 'Clinic address must be at most 255 characters.';
+      }
+
+      if (Object.keys(nextErrors).length > 0) {
+        setFieldErrors(nextErrors);
+        const msg = Object.values(nextErrors)[0];
         setError(msg);
         showToast(msg, 'warning');
         return;
@@ -76,22 +99,35 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
     }
 
     if (step === 2) {
-      if (!ownerName.trim() || !email.trim() || !password || !passwordConfirmation) {
-        const msg = 'Please fill in all credentials.';
-        setError(msg);
-        showToast(msg, 'warning');
-        return;
+      const check = validateWithSchema(registerSchema, {
+        clinic_name: clinicName,
+        name: ownerName,
+        email,
+        password,
+        phone: contactNumber,
+      });
+
+      const nextErrors = {};
+      if (!check.success) {
+        Object.assign(nextErrors, check.errors);
+        if (nextErrors.name) {
+          nextErrors.owner_name = nextErrors.name;
+          delete nextErrors.name;
+        }
+        if (nextErrors.phone) {
+          nextErrors.contact_number = nextErrors.phone;
+          delete nextErrors.phone;
+        }
+      }
+      if (!passwordConfirmation) {
+        nextErrors.password_confirmation = 'Please confirm your password.';
+      } else if (password !== passwordConfirmation) {
+        nextErrors.password_confirmation = 'Passwords do not match.';
       }
 
-      if (password.length < 8) {
-        const msg = 'Password must be at least 8 characters long.';
-        setError(msg);
-        showToast(msg, 'warning');
-        return;
-      }
-
-      if (password !== passwordConfirmation) {
-        const msg = 'Passwords do not match.';
+      if (Object.keys(nextErrors).length > 0) {
+        setFieldErrors(nextErrors);
+        const msg = Object.values(nextErrors)[0];
         setError(msg);
         showToast(msg, 'warning');
         return;
@@ -100,13 +136,13 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
       setIsLoading(true);
       try {
         const data = await apiRegister({
-          clinic_name: clinicName,
-          owner_name: ownerName,
-          email,
+          clinic_name: clinicName.trim(),
+          owner_name: ownerName.trim(),
+          email: email.trim(),
           password,
           password_confirmation: passwordConfirmation,
-          contact_number: contactNumber,
-          address,
+          contact_number: contactNumber.trim(),
+          address: address.trim(),
         });
         if (data.requires_verification) {
           setShowVerificationModal(true);
@@ -116,6 +152,12 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
           setShowSuccessModal(true);
         }
       } catch (err) {
+        if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
+          setFieldErrors(err.fieldErrors);
+          if (err.fieldErrors.clinic_name || err.fieldErrors.contact_number || err.fieldErrors.address) {
+            setStep(1);
+          }
+        }
         const errorMsg = err.message || 'Registration failed. Please try again.';
         setError(errorMsg);
         showToast(errorMsg, 'error');
@@ -146,83 +188,94 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
   };
 
   return (
-    <div className="min-h-screen flex bg-white text-slate-900 font-sans relative overflow-x-hidden">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-white text-slate-900 font-sans relative overflow-x-hidden">
       
       {/* ════════════════════════════════════════════════
-          EMAIL VERIFICATION PENDING MODAL
+          EMAIL VERIFICATION PENDING MODAL (PIVODENT DESIGN)
       ════════════════════════════════════════════════ */}
       {showVerificationModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-4xl p-8 sm:p-9 max-w-105 w-full text-center shadow-[0_20px_50px_rgba(0,0,0,0.18)] relative border border-slate-100/80 flex flex-col items-center">
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-[3.5px] bg-[rgba(54,73,70,0.5)] flex items-center justify-center p-4 animate-in fade-in duration-200"
+          style={{ fontFamily: "'DM Sans', sans-serif" }}
+        >
+          <div className="bg-white border border-[#dfeae8] rounded-[14px] p-[28px] w-full max-w-[460px] shadow-[0px_22px_60px_0px_rgba(23,61,57,0.25)] relative flex flex-col">
             {/* Close button */}
             <button
+              type="button"
               onClick={() => {
                 setShowVerificationModal(false);
                 if (onSwitchToLogin) onSwitchToLogin();
               }}
-              className="absolute top-5 right-5 text-slate-300 hover:text-slate-500 transition-colors p-1 cursor-pointer"
+              className="absolute right-[18px] top-[14px] text-[#839896] hover:text-[#102f2e] text-[28px] leading-[28px] cursor-pointer transition-colors"
               aria-label="Close"
             >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
+              ×
             </button>
 
-            {/* Email Icon */}
-            <div className="mb-4 mt-1">
-              <div className="w-16 h-16 rounded-full bg-emerald-50 border border-emerald-100 flex items-center justify-center mx-auto text-emerald-600 shadow-sm">
-                <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                </svg>
+            {/* Header */}
+            <div className="flex items-center gap-[14px] pr-6">
+              <div className="bg-[#eef8f7] border border-[#cde2df] rounded-[10px] size-[44px] flex items-center justify-center shrink-0 text-[#004E47]">
+                <span className="material-symbols-outlined text-[22px]">mark_email_unread</span>
+              </div>
+              <div className="flex flex-col">
+                <span className="text-[#1a8a7a] text-[9.5px] font-bold tracking-[1.15px] uppercase leading-[14px]">
+                  Email Verification
+                </span>
+                <h3 className="text-[#102f2e] text-[18px] font-semibold leading-[26px] pt-[1px]">
+                  Verify your email address
+                </h3>
               </div>
             </div>
 
-            {/* Title */}
-            <h3 className="text-[21px] font-bold text-[#004E47] mb-2 tracking-tight leading-snug">
-              Verify Your Email Address
-            </h3>
-
-            <p className="text-[13.5px] text-slate-600 mb-3 leading-relaxed">
-              We've sent a verification link to:
-            </p>
-
-            <div className="bg-teal-50/80 border border-teal-200/60 rounded-xl py-2 px-3.5 mb-4 max-w-full text-center">
-              <span className="text-[13px] font-bold text-[#004E47] break-all select-all">
-                {email}
-              </span>
+            {/* Recipient & Context Box */}
+            <div className="mt-[18px] bg-[#f2f8f7] border border-[#dfeae8] rounded-[10px] p-[14px] space-y-2.5">
+              <p className="text-[#315451] text-[12.5px] leading-[18px]">
+                We sent an activation link to your inbox:
+              </p>
+              <div className="flex items-center gap-2 bg-white border border-[#d6e7e4] rounded-[8px] px-3 py-2">
+                <span className="material-symbols-outlined text-[#1a8a7a] text-[16px] shrink-0">mail</span>
+                <span className="text-[13px] font-semibold text-[#102f2e] break-all select-all">
+                  {email}
+                </span>
+              </div>
+              <p className="text-[#607a77] text-[11.5px] leading-[17px]">
+                Open the link within 24 hours to activate your clinic workspace. Check your spam or promotions folder if it does not arrive shortly.
+              </p>
             </div>
-            
-            {/* Subtitle */}
-            <p className="text-[12.5px] text-slate-500 mb-6 leading-relaxed">
-              Please click the link in your email to activate your clinic account and complete registration.
-            </p>
 
             {/* Actions */}
-            <div className="w-full space-y-2.5">
+            <div className="mt-[20px] flex flex-col gap-2.5">
               <button
+                type="button"
                 onClick={handleResendVerification}
                 disabled={resendCooldown > 0 || resendLoading}
-                className={`w-full h-11 rounded-full flex items-center justify-center font-bold text-xs tracking-wider uppercase transition-all cursor-pointer ${
+                className={`w-full h-[42px] rounded-[9px] flex items-center justify-center gap-2 font-semibold text-[13px] transition-colors ${
                   resendCooldown > 0 || resendLoading
-                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                    : 'bg-[#00B074] hover:bg-[#009e68] text-white shadow-[0_4px_14px_rgba(0,176,116,0.3)] hover:shadow-[0_6px_18px_rgba(0,176,116,0.4)] hover:scale-[1.02] active:scale-[0.98]'
+                    ? 'bg-[#edf3f2] text-[#839896] border border-[#dfeae8] cursor-not-allowed'
+                    : 'bg-[#004E47] hover:bg-[#003b36] text-white cursor-pointer shadow-[0_2px_8px_rgba(0,78,71,0.18)]'
                 }`}
               >
-                {resendLoading
-                  ? 'Sending...'
-                  : resendCooldown > 0
-                  ? `Resend in ${resendCooldown}s`
-                  : 'Resend Verification Email'}
+                <span className="material-symbols-outlined text-[16px]">
+                  {resendLoading ? 'progress_activity' : 'forward_to_inbox'}
+                </span>
+                <span>
+                  {resendLoading
+                    ? 'Sending verification email...'
+                    : resendCooldown > 0
+                    ? `Resend available in ${resendCooldown}s`
+                    : 'Resend Verification Email'}
+                </span>
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   setShowVerificationModal(false);
                   if (onSwitchToLogin) onSwitchToLogin();
                 }}
-                className="w-full h-10 rounded-full flex items-center justify-center font-bold text-xs tracking-wider text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="w-full h-[40px] rounded-[9px] border border-[#dfeae8] bg-white hover:bg-[#f4f8f7] flex items-center justify-center font-semibold text-[12.5px] text-[#315451] transition-colors cursor-pointer"
               >
-                Back to Sign in
+                Back to Sign In
               </button>
             </div>
           </div>
@@ -272,7 +325,7 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
       {/* ════════════════════════════════════════════════
           LEFT  —  Brand Visual Panel (Matches user mockup)
       ════════════════════════════════════════════════ */}
-      <div className="hidden lg:flex lg:w-[50%] xl:w-[52%] relative flex-col justify-between p-12 xl:p-16 overflow-hidden select-none">
+      <div className="hidden lg:flex lg:w-[50%] xl:w-[52%] lg:h-full relative flex-col justify-between p-8 xl:p-11 overflow-hidden select-none">
         
         {/* Background Body Image (Body.png) */}
         <div 
@@ -290,55 +343,53 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
         <div className="relative z-10">
           <button
             onClick={onBack}
-            className="inline-flex items-center bg-white px-5 py-2 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.18)] border border-white/80 transition-transform hover:scale-102 cursor-pointer"
+            className="inline-flex items-center bg-white px-5 py-1.5 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.18)] border border-white/80 transition-transform hover:scale-102 cursor-pointer"
           >
-            <img src={assets.pivodentLogo} alt="Pivodent Logo" className="h-9 w-auto object-contain block" />
+            <img src={assets.pivodentLogo} alt="Pivodent Logo" className="h-8 w-auto object-contain block" />
           </button>
         </div>
 
         {/* Middle Content */}
         {step === 0 ? (
           /* Free Trial Typography Stack (Image 1) */
-          <div className="relative z-10 my-auto py-12 max-w-lg">
-            <div className="space-y-0.5 mb-6">
-              <div className="text-[#032a24]/50 font-black text-[42px] xl:text-[50px] uppercase tracking-tight leading-[0.95]">
+          <div className="relative z-10 my-auto py-4 max-w-lg">
+            <div className="space-y-0.5 mb-5">
+              <div className="text-[#032a24]/50 font-black text-[38px] xl:text-[46px] uppercase tracking-tight leading-[0.95]">
                 FREE TRIAL
               </div>
-              <div className="text-[#008f80]/80 font-black text-[42px] xl:text-[50px] uppercase tracking-tight leading-[0.95]">
-                FREE TRIAL
-              </div>
-              <div className="text-white font-black text-[42px] xl:text-[50px] uppercase tracking-tight leading-[0.95] drop-shadow-sm">
+            
+              <div className="text-white font-black text-[38px] xl:text-[46px] uppercase tracking-tight leading-[0.95] drop-shadow-sm">
                 FREE TRIAL
               </div>
             </div>
 
-            <h2 className="text-[28px] xl:text-[34px] font-black text-white leading-tight mb-3 drop-shadow-sm">
+            <h2 className="text-[26px] xl:text-[32px] font-black text-white leading-tight mb-2.5 drop-shadow-sm">
               The clinic software that gets out of your way.
             </h2>
-            <p className="text-white/85 text-[15px] xl:text-[16px] font-medium leading-relaxed max-w-md drop-shadow-xs">
+            <p className="text-white/85 text-[14.5px] xl:text-[15.5px] font-medium leading-relaxed max-w-md drop-shadow-xs">
               Used by solo practitioners and multi-clinic groups across the Philippines.
             </p>
           </div>
         ) : (
           /* Registration Features View (Image 3) */
-          <div className="relative z-10 my-auto py-12 max-w-lg">
-            <h2 className="text-[38px] xl:text-[46px] font-black text-white leading-[1.12] tracking-tight mb-5 drop-shadow-sm">
+          <div className="relative z-10 my-auto py-4 max-w-lg">
+            <h2 className="text-[34px] xl:text-[42px] font-black text-white leading-[1.1] tracking-tight mb-3.5 drop-shadow-sm">
               Launch your<br />
               clinic<br />
               in minutes.
             </h2>
-            <p className="text-white/85 text-[15px] xl:text-[16px] font-medium leading-relaxed max-w-md mb-8 drop-shadow-xs">
+            <p className="text-white/85 text-[14.5px] xl:text-[15.5px] font-medium leading-relaxed max-w-md mb-5 drop-shadow-xs">
               Join modern dental clinics using Pivodent to streamline operations, manage appointments, and deliver exceptional patient care.
             </p>
 
-            <div className="space-y-3.5">
+            <div className="space-y-2.5">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-lg bg-white/90 backdrop-blur-md flex items-center justify-center shrink-0 shadow-sm border border-white/40">
                   <span className="material-symbols-outlined text-[#004E47]" style={{ fontSize: '18px', fontVariationSettings: "'FILL' 1" }}>
                     check_circle
                   </span>
                 </div>
-                <p className="text-[13.5px] font-bold text-white drop-shadow-xs">Free 30-day trial • No credit card required</p>
+                <p className="text-[13px] font-bold text-white drop-shadow-xs">Free 14-day trial • No credit card required</p>
               </div>
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-lg bg-white/90 backdrop-blur-md flex items-center justify-center shrink-0 shadow-sm border border-white/40">
@@ -346,7 +397,7 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
                     speed
                   </span>
                 </div>
-                <p className="text-[13.5px] font-bold text-white drop-shadow-xs">Setup in under 5 minutes</p>
+                <p className="text-[13px] font-bold text-white drop-shadow-xs">Setup in under 5 minutes</p>
               </div>
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-lg bg-white/90 backdrop-blur-md flex items-center justify-center shrink-0 shadow-sm border border-white/40">
@@ -354,7 +405,7 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
                     support_agent
                   </span>
                 </div>
-                <p className="text-[13.5px] font-bold text-white drop-shadow-xs">24/7 customer support included</p>
+                <p className="text-[13px] font-bold text-white drop-shadow-xs">24/7 customer support included</p>
               </div>
             </div>
           </div>
@@ -372,10 +423,10 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
       {/* ════════════════════════════════════════════════
           RIGHT  —  Form / Trial Panel (Matches user mockup)
       ════════════════════════════════════════════════ */}
-      <div className="flex-1 flex flex-col justify-between p-6 sm:p-10 lg:p-14 xl:p-16 min-h-screen bg-white relative">
+      <div className="flex-1 flex flex-col justify-between p-6 sm:p-8 lg:px-12 lg:py-7 xl:px-14 xl:py-8 min-h-screen lg:min-h-0 lg:h-full lg:overflow-y-auto bg-white relative">
         
         {/* Top: Back button */}
-        <div className="flex justify-between items-center w-full">
+        <div className="flex justify-between items-center w-full shrink-0">
           <button
             onClick={handleBackClick}
             className="inline-flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-700 transition-colors cursor-pointer group"
@@ -391,101 +442,101 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
         </div>
 
         {/* Centered Panel Content */}
-        <div className="flex-1 flex items-center justify-center py-8">
+        <div className="flex-1 flex items-center justify-center py-4 lg:py-2">
           <div
             ref={formRef}
-            className="w-full max-w-115"
+            className="w-full max-w-[420px]"
             style={{ opacity: 0, transform: 'translateY(16px)', transition: 'opacity 0.4s ease-out, transform 0.4s ease-out' }}
           >
             
-            {/* ── SCREEN 1: 14 DAYS FREE TRIAL OVERVIEW (Image 1) ── */}
+            {/* ── SCREEN 1: 14 DAYS FREE TRIAL OVERVIEW ── */}
             {step === 0 && (
-              <div className="space-y-6">
+              <div className="space-y-4">
                 {/* Header */}
                 <div>
-                  <h1 className="text-[36px] sm:text-[42px] font-black text-slate-950 tracking-tight leading-[1.08]">
+                  <h1 className="text-[32px] sm:text-[38px] font-black text-slate-950 tracking-tight leading-[1.08]">
                     14 days.<br />
                     No card needed.
                   </h1>
-                  <p className="text-[14.5px] text-slate-500 font-medium mt-2">
+                  <p className="text-[14px] text-slate-500 font-medium mt-1.5">
                     Full Professional access from the moment you sign up.
                   </p>
                 </div>
 
                 {/* 3 Benefit Feature Cards */}
-                <div className="space-y-4 pt-2">
-                  <div className="flex items-start gap-4">
-                    <div className="w-10 h-10 rounded-2xl bg-teal-50 flex items-center justify-center shrink-0 border border-teal-100/80">
-                      <span className="material-symbols-outlined text-[#004E47]" style={{ fontSize: '20px', fontVariationSettings: "'FILL' 1" }}>
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex items-start gap-3.5 p-2.5 rounded-xl bg-slate-50/70 border border-slate-100">
+                    <div className="w-9 h-9 rounded-2xl bg-teal-50 flex items-center justify-center shrink-0 border border-teal-100/80">
+                      <span className="material-symbols-outlined text-[#004E47]" style={{ fontSize: '19px', fontVariationSettings: "'FILL' 1" }}>
                         calendar_today
                       </span>
                     </div>
                     <div>
-                      <h4 className="text-[15px] font-bold text-slate-900">Everything on Day 1</h4>
-                      <p className="text-[13px] text-slate-500 font-medium">Appointments, EHR, and reminders fully unlocked.</p>
+                      <h4 className="text-[14px] font-bold text-slate-900">Everything on Day 1</h4>
+                      <p className="text-[12.5px] text-slate-500 font-medium">Appointments, EHR, and reminders fully unlocked.</p>
                     </div>
                   </div>
 
-                  <div className="flex items-start gap-4">
-                    <div className="w-10 h-10 rounded-2xl bg-teal-50 flex items-center justify-center shrink-0 border border-teal-100/80">
-                      <span className="material-symbols-outlined text-[#004E47]" style={{ fontSize: '20px', fontVariationSettings: "'FILL' 1" }}>
+                  <div className="flex items-start gap-3.5 p-2.5 rounded-xl bg-slate-50/70 border border-slate-100">
+                    <div className="w-9 h-9 rounded-2xl bg-teal-50 flex items-center justify-center shrink-0 border border-teal-100/80">
+                      <span className="material-symbols-outlined text-[#004E47]" style={{ fontSize: '19px', fontVariationSettings: "'FILL' 1" }}>
                         group
                       </span>
                     </div>
                     <div>
-                      <h4 className="text-[15px] font-bold text-slate-900">Whole team included</h4>
-                      <p className="text-[13px] text-slate-500 font-medium">Add dentists, staff, and front desk with no seat limits.</p>
+                      <h4 className="text-[14px] font-bold text-slate-900">Whole team included</h4>
+                      <p className="text-[12.5px] text-slate-500 font-medium">Add dentists, staff, and front desk with no seat limits.</p>
                     </div>
                   </div>
 
-                  <div className="flex items-start gap-4">
-                    <div className="w-10 h-10 rounded-2xl bg-teal-50 flex items-center justify-center shrink-0 border border-teal-100/80">
-                      <span className="material-symbols-outlined text-[#004E47]" style={{ fontSize: '20px', fontVariationSettings: "'FILL' 1" }}>
+                  <div className="flex items-start gap-3.5 p-2.5 rounded-xl bg-slate-50/70 border border-slate-100">
+                    <div className="w-9 h-9 rounded-2xl bg-teal-50 flex items-center justify-center shrink-0 border border-teal-100/80">
+                      <span className="material-symbols-outlined text-[#004E47]" style={{ fontSize: '19px', fontVariationSettings: "'FILL' 1" }}>
                         shield
                       </span>
                     </div>
                     <div>
-                      <h4 className="text-[15px] font-bold text-slate-900">Your data, always safe</h4>
-                      <p className="text-[13px] text-slate-500 font-medium">Trial ends without a plan? Read-only. Nothing deleted.</p>
+                      <h4 className="text-[14px] font-bold text-slate-900">Your data, always safe</h4>
+                      <p className="text-[12.5px] text-slate-500 font-medium">Trial ends without a plan? Read-only. Nothing deleted.</p>
                     </div>
                   </div>
                 </div>
 
                 {/* Timeline Progress */}
-                <div className="pt-3 pb-2">
-                  <div className="relative flex justify-between items-center px-4">
+                <div className="pt-1 pb-0.5">
+                  <div className="relative flex justify-between items-start px-3">
                     {/* Connecting line */}
-                    <div className="absolute left-6 right-6 top-1/2 -translate-y-1/2 h-[1.5px] bg-slate-200" />
+                    <div className="absolute left-8 right-8 top-[6px] h-[1.5px] bg-slate-200" />
                     
                     {/* Step 1 */}
                     <div className="relative z-10 flex flex-col items-center">
                       <div className="w-3 h-3 rounded-full bg-[#004E47] border-2 border-white ring-2 ring-[#004E47]/20" />
-                      <span className="text-[11px] font-bold text-slate-800 mt-1.5">Day 1</span>
+                      <span className="text-[11px] font-bold text-slate-800 mt-1">Day 1</span>
                       <span className="text-[9.5px] text-slate-400 font-medium">Full access</span>
                     </div>
 
                     {/* Step 2 */}
                     <div className="relative z-10 flex flex-col items-center">
                       <div className="w-3 h-3 rounded-full bg-[#004E47] border-2 border-white ring-2 ring-[#004E47]/20" />
-                      <span className="text-[11px] font-bold text-slate-800 mt-1.5">Day 7</span>
+                      <span className="text-[11px] font-bold text-slate-800 mt-1">Day 7</span>
                       <span className="text-[9.5px] text-slate-400 font-medium">Check-in</span>
                     </div>
 
                     {/* Step 3 */}
                     <div className="relative z-10 flex flex-col items-center">
                       <div className="w-3 h-3 rounded-full bg-[#e11d48] border-2 border-white ring-2 ring-[#e11d48]/20" />
-                      <span className="text-[11px] font-bold text-slate-800 mt-1.5">Day 14</span>
+                      <span className="text-[11px] font-bold text-slate-800 mt-1">Day 14</span>
                       <span className="text-[9.5px] text-slate-400 font-medium">Choose plan</span>
                     </div>
                   </div>
                 </div>
 
                 {/* CTA Button: Start Free Trial */}
-                <div className="pt-2">
+                <div className="pt-1">
                   <button
                     type="button"
                     onClick={() => setStep(1)}
-                    className="w-full py-4 px-8 rounded-2xl font-bold text-[15px] text-white bg-linear-to-r from-[#004E47] to-[#00A86B] hover:from-[#003831] hover:to-[#008f5a] active:scale-[0.99] flex items-center justify-center gap-2 shadow-[0_8px_25px_rgba(0,78,71,0.25)] hover:shadow-[0_10px_30px_rgba(0,78,71,0.35)] transition-all cursor-pointer group"
+                    className="w-full py-3.5 px-8 rounded-2xl font-bold text-[14.5px] text-white bg-linear-to-r from-[#004E47] to-[#00A86B] hover:from-[#003831] hover:to-[#008f5a] active:scale-[0.99] flex items-center justify-center gap-2 shadow-[0_8px_25px_rgba(0,78,71,0.25)] hover:shadow-[0_10px_30px_rgba(0,78,71,0.35)] transition-all cursor-pointer group"
                   >
                     <span>Start Free Trial</span>
                     <span className="material-symbols-outlined text-[19px] group-hover:translate-x-1 transition-transform">
@@ -495,7 +546,7 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
                 </div>
 
                 {/* Bottom Switch to Login */}
-                <p className="text-center text-[13px] text-slate-500 pt-2 font-medium">
+                <p className="text-center text-[13px] text-slate-500 pt-0.5 font-medium">
                   Already have an account?{' '}
                   <button 
                     type="button" 
@@ -508,26 +559,26 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
               </div>
             )}
 
-            {/* ── SCREEN 2 & 3: CLINIC & OWNER REGISTRATION FORMS (Image 3) ── */}
+            {/* ── SCREEN 2 & 3: CLINIC & OWNER REGISTRATION FORMS ── */}
             {step > 0 && (
               <div>
                 {/* Header */}
-                <div className="mb-6">
-                  <div className="flex items-center gap-2 mb-2">
+                <div className="mb-4">
+                  <div className="flex items-center gap-2 mb-1">
                     <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#004E47]">
                       {step === 1 ? 'Step 1 of 2: Clinic Details' : 'Step 2 of 2: Owner Credentials'}
                     </span>
                   </div>
-                  <h1 className="text-[30px] sm:text-[34px] font-black text-slate-950 tracking-tight leading-tight">
+                  <h1 className="text-[26px] sm:text-[30px] font-black text-slate-950 tracking-tight leading-tight">
                     {step === 1 ? 'Tell us about your clinic' : 'Create your credentials'}
                   </h1>
-                  <p className="text-[14px] text-slate-500 font-medium mt-1">
+                  <p className="text-[13.5px] text-slate-500 font-medium mt-0.5">
                     {step === 1 ? 'Set up your clinic location and contact info.' : 'This will be used to log in to your admin workspace.'}
                   </p>
                 </div>
 
                 {/* Progress Bar */}
-                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-6">
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-4">
                   <div 
                     className="h-full bg-[#004E47] transition-all duration-300 rounded-full"
                     style={{ width: `${(step / 2) * 100}%` }}
@@ -536,71 +587,113 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
 
                 {/* Error Banner */}
                 {error && (
-                  <div className="flex items-center gap-3 px-4 py-3 rounded-xl mb-6 text-[13px] font-semibold bg-red-50 text-red-700 border border-red-200">
-                    <span className="material-symbols-outlined text-red-600" style={{ fontSize: '18px' }}>error</span>
+                  <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl mb-4 text-[12.5px] font-semibold bg-red-50 text-red-700 border border-red-200">
+                    <span className="material-symbols-outlined text-red-600 shrink-0" style={{ fontSize: '18px' }}>error</span>
                     <span>{error}</span>
                   </div>
                 )}
 
                 {/* Form */}
-                <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                <form onSubmit={handleSubmit} noValidate className="space-y-3">
                   
                   {/* Step 1 Fields */}
                   {step === 1 && (
                     <>
                       {/* Clinic Name */}
                       <div>
-                        <label htmlFor="reg-clinic-name" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                        <label htmlFor="reg-clinic-name" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1">
                           Clinic Name
                         </label>
-                        <input
-                          id="reg-clinic-name"
-                          type="text"
-                          value={clinicName}
-                          onChange={e => setClinicName(e.target.value)}
-                          placeholder="e.g. Happy Smiles Dental Clinic"
-                          required
-                          className="w-full h-12 px-4 rounded-xl border border-slate-200 bg-white text-[14.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs"
-                        />
+                        <div className="relative">
+                          <span className="material-symbols-outlined pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                            local_hospital
+                          </span>
+                          <input
+                            id="reg-clinic-name"
+                            type="text"
+                            maxLength={150}
+                            value={clinicName}
+                            onChange={e => {
+                              setClinicName(e.target.value);
+                              if (fieldErrors.clinic_name) setFieldErrors(p => ({ ...p, clinic_name: '' }));
+                            }}
+                            placeholder="e.g. Happy Smiles Dental Clinic"
+                            required
+                            className={`w-full h-11 pl-10 pr-4 rounded-xl border bg-white text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs ${
+                              fieldErrors.clinic_name ? 'border-red-400' : 'border-slate-200'
+                            }`}
+                          />
+                        </div>
+                        {fieldErrors.clinic_name && (
+                          <p className="mt-1 text-[11.5px] text-red-600 font-medium">{fieldErrors.clinic_name}</p>
+                        )}
                       </div>
 
                       {/* Contact Number */}
                       <div>
-                        <label htmlFor="reg-contact" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                        <label htmlFor="reg-contact" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1">
                           Contact Number
                         </label>
-                        <input
-                          id="reg-contact"
-                          type="tel"
-                          value={contactNumber}
-                          onChange={e => setContactNumber(e.target.value)}
-                          placeholder="e.g. +63 912 345 6789"
-                          required
-                          className="w-full h-12 px-4 rounded-xl border border-slate-200 bg-white text-[14.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs"
-                        />
+                        <div className="relative">
+                          <span className="material-symbols-outlined pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                            call
+                          </span>
+                          <input
+                            id="reg-contact"
+                            type="tel"
+                            maxLength={25}
+                            value={contactNumber}
+                            onChange={e => {
+                              setContactNumber(e.target.value);
+                              if (fieldErrors.contact_number) setFieldErrors(p => ({ ...p, contact_number: '' }));
+                            }}
+                            placeholder="e.g. +63 912 345 6789"
+                            required
+                            className={`w-full h-11 pl-10 pr-4 rounded-xl border bg-white text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs ${
+                              fieldErrors.contact_number ? 'border-red-400' : 'border-slate-200'
+                            }`}
+                          />
+                        </div>
+                        {fieldErrors.contact_number && (
+                          <p className="mt-1 text-[11.5px] text-red-600 font-medium">{fieldErrors.contact_number}</p>
+                        )}
                       </div>
 
                       {/* Clinic Address */}
                       <div>
-                        <label htmlFor="reg-address" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                        <label htmlFor="reg-address" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1">
                           Clinic Address
                         </label>
-                        <textarea
-                          id="reg-address"
-                          value={address}
-                          onChange={e => setAddress(e.target.value)}
-                          placeholder="e.g. Unit 402 Medical Plaza, Makati City"
-                          rows={2}
-                          required
-                          className="w-full p-3.5 rounded-xl border border-slate-200 bg-white text-[14.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs resize-none"
-                        />
+                        <div className="relative">
+                          <span className="material-symbols-outlined pointer-events-none absolute left-3.5 top-3 text-slate-400 text-[18px]">
+                            location_on
+                          </span>
+                          <textarea
+                            id="reg-address"
+                            maxLength={255}
+                            value={address}
+                            onChange={e => {
+                              setAddress(e.target.value);
+                              if (fieldErrors.address) setFieldErrors(p => ({ ...p, address: '' }));
+                            }}
+                            placeholder="e.g. Unit 402 Medical Plaza, Makati City"
+                            rows={2}
+                            required
+                            className={`w-full pl-10 pr-4 py-2.5 rounded-xl border bg-white text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs resize-none ${
+                              fieldErrors.address ? 'border-red-400' : 'border-slate-200'
+                            }`}
+                          />
+                        </div>
+                        {fieldErrors.address && (
+                          <p className="mt-1 text-[11.5px] text-red-600 font-medium">{fieldErrors.address}</p>
+                        )}
                       </div>
 
                       {/* Next Button */}
-                      <div className="pt-2">
+                      <div className="pt-1">
                         <button
                           type="submit"
-                          className="w-full h-12 rounded-xl font-bold text-[13.5px] uppercase tracking-widest text-white bg-[#00453f] hover:bg-[#003430] active:scale-[0.99] flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(0,69,63,0.22)] hover:shadow-[0_8px_25px_rgba(0,69,63,0.32)] transition-all cursor-pointer group"
+                          className="w-full h-11 rounded-xl font-bold text-[13px] uppercase tracking-widest text-white bg-[#00453f] hover:bg-[#003430] active:scale-[0.99] flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(0,69,63,0.22)] hover:shadow-[0_8px_25px_rgba(0,69,63,0.32)] transition-all cursor-pointer group"
                         >
                           <span>Next: Owner Credentials</span>
                           <span className="material-symbols-outlined text-[18px] group-hover:translate-x-1 transition-transform">
@@ -616,96 +709,154 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
                     <>
                       {/* Owner Full Name */}
                       <div>
-                        <label htmlFor="reg-owner-name" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                        <label htmlFor="reg-owner-name" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1">
                           Owner Full Name
                         </label>
-                        <input
-                          id="reg-owner-name"
-                          type="text"
-                          value={ownerName}
-                          onChange={e => setOwnerName(e.target.value)}
-                          placeholder="e.g. Dr. Juan Santos"
-                          required
-                          className="w-full h-12 px-4 rounded-xl border border-slate-200 bg-white text-[14.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs"
-                        />
+                        <div className="relative">
+                          <span className="material-symbols-outlined pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                            person
+                          </span>
+                          <input
+                            id="reg-owner-name"
+                            type="text"
+                            maxLength={150}
+                            value={ownerName}
+                            onChange={e => {
+                              setOwnerName(e.target.value);
+                              if (fieldErrors.owner_name) setFieldErrors(p => ({ ...p, owner_name: '' }));
+                            }}
+                            placeholder="e.g. Dr. Juan Santos"
+                            required
+                            className={`w-full h-10.5 pl-10 pr-4 rounded-xl border bg-white text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs ${
+                              fieldErrors.owner_name ? 'border-red-400' : 'border-slate-200'
+                            }`}
+                          />
+                        </div>
+                        {fieldErrors.owner_name && (
+                          <p className="mt-1 text-[11.5px] text-red-600 font-medium">{fieldErrors.owner_name}</p>
+                        )}
                       </div>
 
                       {/* Email Address */}
                       <div>
-                        <label htmlFor="reg-email" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                        <label htmlFor="reg-email" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1">
                           Email Address
                         </label>
-                        <input
-                          id="reg-email"
-                          type="email"
-                          value={email}
-                          onChange={e => setEmail(e.target.value)}
-                          placeholder="you@clinic.com"
-                          autoComplete="email"
-                          required
-                          className="w-full h-12 px-4 rounded-xl border border-slate-200 bg-white text-[14.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs"
-                        />
+                        <div className="relative">
+                          <span className="material-symbols-outlined pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                            mail
+                          </span>
+                          <input
+                            id="reg-email"
+                            type="email"
+                            maxLength={255}
+                            value={email}
+                            onChange={e => {
+                              setEmail(e.target.value);
+                              if (fieldErrors.email) setFieldErrors(p => ({ ...p, email: '' }));
+                            }}
+                            placeholder="you@clinic.com"
+                            autoComplete="email"
+                            required
+                            className={`w-full h-10.5 pl-10 pr-4 rounded-xl border bg-white text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs ${
+                              fieldErrors.email ? 'border-red-400' : 'border-slate-200'
+                            }`}
+                          />
+                        </div>
+                        {fieldErrors.email && (
+                          <p className="mt-1 text-[11.5px] text-red-600 font-medium">{fieldErrors.email}</p>
+                        )}
                       </div>
 
                       {/* Password */}
                       <div>
-                        <label htmlFor="reg-password" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                        <label htmlFor="reg-password" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1">
                           Password (min. 8 chars)
                         </label>
                         <div className="relative">
+                          <span className="material-symbols-outlined pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                            lock
+                          </span>
                           <input
                             id="reg-password"
                             type={showPassword ? 'text' : 'password'}
+                            maxLength={128}
                             value={password}
-                            onChange={e => setPassword(e.target.value)}
+                            onChange={e => {
+                              setPassword(e.target.value);
+                              if (fieldErrors.password) setFieldErrors(p => ({ ...p, password: '' }));
+                            }}
                             placeholder="••••••••"
                             autoComplete="new-password"
+                            {...noCopyPasteProps}
                             required
-                            className="w-full h-12 pl-4 pr-11 rounded-xl border border-slate-200 bg-white text-[14.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs"
+                            className={`w-full h-10.5 pl-10 pr-11 rounded-xl border bg-white text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs ${
+                              fieldErrors.password ? 'border-red-400' : 'border-slate-200'
+                            }`}
                           />
                           <button
                             type="button"
                             tabIndex={-1}
                             onClick={() => setShowPassword(p => !p)}
                             className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer transition-colors p-1"
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                            title={showPassword ? 'Hide password' : 'Show password'}
                           >
                             <span className="material-symbols-outlined text-[19px]">
-                              {showPassword ? 'visibility_off' : 'visibility'}
+                              {showPassword ? 'visibility' : 'visibility_off'}
                             </span>
                           </button>
                         </div>
+                        {fieldErrors.password && (
+                          <p className="mt-1 text-[11.5px] text-red-600 font-medium">{fieldErrors.password}</p>
+                        )}
                       </div>
 
                       {/* Confirm Password */}
                       <div>
-                        <label htmlFor="reg-confirm-password" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                        <label htmlFor="reg-confirm-password" className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-1">
                           Confirm Password
                         </label>
-                        <input
-                          id="reg-confirm-password"
-                          type={showPassword ? 'text' : 'password'}
-                          value={passwordConfirmation}
-                          onChange={e => setPasswordConfirmation(e.target.value)}
-                          placeholder="••••••••"
-                          autoComplete="new-password"
-                          required
-                          className="w-full h-12 px-4 rounded-xl border border-slate-200 bg-white text-[14.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs"
-                        />
+                        <div className="relative">
+                          <span className="material-symbols-outlined pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                            verified_user
+                          </span>
+                          <input
+                            id="reg-confirm-password"
+                            type={showPassword ? 'text' : 'password'}
+                            maxLength={128}
+                            value={passwordConfirmation}
+                            onChange={e => {
+                              setPasswordConfirmation(e.target.value);
+                              if (fieldErrors.password_confirmation) setFieldErrors(p => ({ ...p, password_confirmation: '' }));
+                            }}
+                            placeholder="••••••••"
+                            autoComplete="new-password"
+                            {...noCopyPasteProps}
+                            required
+                            className={`w-full h-10.5 pl-10 pr-4 rounded-xl border bg-white text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all shadow-2xs ${
+                              fieldErrors.password_confirmation ? 'border-red-400' : 'border-slate-200'
+                            }`}
+                          />
+                        </div>
+                        {fieldErrors.password_confirmation && (
+                          <p className="mt-1 text-[11.5px] text-red-600 font-medium">{fieldErrors.password_confirmation}</p>
+                        )}
                       </div>
 
                       {/* Submit / Create Account Button */}
-                      <div className="flex gap-3 pt-2">
+                      <div className="flex gap-3 pt-1">
                         <button
                           type="button"
                           onClick={() => setStep(1)}
-                          className="h-12 px-5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 font-bold text-[13px] uppercase tracking-wider transition-colors cursor-pointer"
+                          className="h-11 px-5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 font-bold text-[13px] uppercase tracking-wider transition-colors cursor-pointer"
                         >
                           Back
                         </button>
                         <button
                           type="submit"
                           disabled={isLoading}
-                          className="flex-1 h-12 rounded-xl font-bold text-[13.5px] uppercase tracking-widest text-white bg-[#00453f] hover:bg-[#003430] active:scale-[0.99] flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(0,69,63,0.22)] hover:shadow-[0_8px_25px_rgba(0,69,63,0.32)] transition-all cursor-pointer group"
+                          className="flex-1 h-11 rounded-xl font-bold text-[13px] uppercase tracking-widest text-white bg-[#00453f] hover:bg-[#003430] active:scale-[0.99] flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(0,69,63,0.22)] hover:shadow-[0_8px_25px_rgba(0,69,63,0.32)] transition-all cursor-pointer group"
                         >
                           {isLoading ? (
                             <>
@@ -727,7 +878,7 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
                 </form>
 
                 {/* Bottom Switch to Login */}
-                <p className="text-center text-[13px] text-slate-500 mt-6 font-medium">
+                <p className="text-center text-[13px] text-slate-500 mt-4 font-medium">
                   Already have an account?{' '}
                   <button 
                     type="button" 
@@ -743,7 +894,7 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
         </div>
 
         {/* Bottom Legal spacer */}
-        <div className="w-full text-center text-[11px] text-slate-400">
+        <div className="w-full text-center text-[11px] text-slate-400 shrink-0">
           © 2026 Pivodent SaaS. All rights reserved.
         </div>
       </div>
