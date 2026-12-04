@@ -1,12 +1,24 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  ShieldCheck,
-  CheckCircle,
   PaperPlaneRight
 } from '@phosphor-icons/react';
 
 import ConfirmModal from '../../../../components/ui/ConfirmModal';
 import { useNotifications } from '../../../../context/NotificationContext';
+import { apiFetch } from '../../../../api/client';
+
+function validateFacebookOAuthUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol !== 'https:') return null;
+    if (host !== 'facebook.com' && !host.endsWith('.facebook.com')) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 // Official Meta Facebook SVG Icon
 export const FacebookIcon = ({ size = 24, className = '' }) => (
@@ -126,19 +138,24 @@ const FacebookIntegration = ({
   ]);
   const [simIsTyping, setSimIsTyping] = useState(false);
   const chatScrollRef = useRef(null);
+  const timersRef = useRef([]);
 
-  const BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((id) => clearTimeout(id));
+      timers.length = 0;
+    };
+  }, []);
 
-  const getHeaders = () => ({
-    'Content-Type': 'application/json',
-    'Authorization': `Bearer ${localStorage.getItem('token')}`
-  });
+  const rawApi = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '';
+  const BASE_URL = rawApi
+    ? `${rawApi.replace(/\/api(\/dashboard|\/superadmin|\/public\/clinics)?\/?$/, '').replace(/\/+$/, '')}/api`
+    : '/api';
 
   const fetchPageDetails = useCallback(async () => {
     try {
-      const res = await fetch(`${BASE_URL}/dashboard/facebook/page-details`, {
-        headers: getHeaders()
-      });
+      const res = await apiFetch(`${BASE_URL}/dashboard/facebook/page-details`);
       if (res.ok) {
         const data = await res.json();
         setPageDetails(data.page);
@@ -150,23 +167,24 @@ const FacebookIntegration = ({
 
   useEffect(() => {
     if (isConnected) {
-      fetchPageDetails();
+      const initDetails = async () => {
+        await fetchPageDetails();
+      };
+      initDetails();
     }
   }, [isConnected, fetchPageDetails]);
 
   const handleStartConnection = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${BASE_URL}/dashboard/facebook/auth-url`, {
-        headers: getHeaders()
-      });
+      const res = await apiFetch(`${BASE_URL}/dashboard/facebook/auth-url`);
       if (!res.ok) throw new Error('Failed to retrieve authorization URL');
       const data = await res.json();
 
       localStorage.setItem('oauth_provider', 'facebook');
-      const targetUrl = data.auth_url || data.url;
-      if (!targetUrl) throw new Error('Authorization URL not returned from server');
-      window.location.href = targetUrl;
+      const safeUrl = validateFacebookOAuthUrl(data.auth_url || data.url);
+      if (!safeUrl) throw new Error('Invalid or untrusted Facebook authorization URL returned from server.');
+      window.location.href = safeUrl;
     } catch (err) {
       showToast(err.message || 'Error initiating connection', 'error');
       setLoading(false);
@@ -176,19 +194,18 @@ const FacebookIntegration = ({
   const handlePageSelect = async (page) => {
     setLoading(true);
     try {
-      const res = await fetch(`${BASE_URL}/dashboard/facebook/connect`, {
+      const res = await apiFetch(`${BASE_URL}/dashboard/facebook/connect`, {
         method: 'POST',
-        headers: getHeaders(),
         body: JSON.stringify({
           page_id: page.id,
           page_name: page.name,
-          access_token: page.access_token
+          page_access_token: page.access_token
         })
       });
 
       if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.error || 'Failed to connect page');
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.message || errorData.error || 'Failed to connect page');
       }
 
       const data = await res.json();
@@ -199,7 +216,7 @@ const FacebookIntegration = ({
         onIntegrationUpdate(data.integration);
       }
 
-      setTimeout(() => fetchPageDetails(), 400);
+      timersRef.current.push(setTimeout(() => fetchPageDetails(), 400));
     } catch (err) {
       showToast(err.message || 'Failed to connect page', 'error');
       setStep('selecting');
@@ -216,9 +233,8 @@ const FacebookIntegration = ({
     setLoading(true);
 
     try {
-      const res = await fetch(`${BASE_URL}/dashboard/facebook/disconnect`, {
+      const res = await apiFetch(`${BASE_URL}/dashboard/facebook/disconnect`, {
         method: 'POST',
-        headers: getHeaders()
       });
 
       if (!res.ok) throw new Error('Failed to disconnect page');
@@ -255,9 +271,8 @@ const FacebookIntegration = ({
       setLoading(true);
       try {
         localStorage.removeItem('oauth_provider');
-        const res = await fetch(`${BASE_URL}/dashboard/facebook/callback`, {
+        const res = await apiFetch(`${BASE_URL}/dashboard/facebook/callback`, {
           method: 'POST',
-          headers: getHeaders(),
           body: JSON.stringify({ code, state })
         });
 
@@ -278,10 +293,13 @@ const FacebookIntegration = ({
         window.history.replaceState({}, document.title, window.location.pathname);
       }
     }
-  }, [BASE_URL]);
+  }, [BASE_URL, showToast]);
 
   useEffect(() => {
-    handleOAuthCallback();
+    const initOAuth = async () => {
+      await handleOAuthCallback();
+    };
+    initOAuth();
   }, [handleOAuthCallback]);
 
   // Live preview message sender
@@ -294,7 +312,7 @@ const FacebookIntegration = ({
     setSimMessages((prev) => [...prev, { sender: 'user', text: userText }]);
     setSimIsTyping(true);
 
-    setTimeout(() => {
+    timersRef.current.push(setTimeout(() => {
       setSimIsTyping(false);
       const lower = userText.toLowerCase();
       let reply = `Thank you for contacting ${clinicDisplayName}! How may we help you today?`;
@@ -308,7 +326,7 @@ const FacebookIntegration = ({
       }
 
       setSimMessages((prev) => [...prev, { sender: 'bot', text: reply }]);
-    }, 800);
+    }, 800));
   };
 
   const activePageName =
@@ -322,14 +340,14 @@ const FacebookIntegration = ({
     '280666824134570';
 
   return (
-    <div className="w-full p-5 bg-gradient-to-r from-white from-11% to-blue-200/40 rounded-2xl shadow-[0px_1px_2px_0px_rgba(15,41,64,0.04)] outline outline-1 outline-offset-[-1px] outline-slate-200 flex flex-col justify-start items-start gap-4 overflow-hidden transition-all font-['Work_Sans',sans-serif]">
+    <div className="w-full p-5 bg-linear-to-r from-white from-11% to-blue-200/40 rounded-2xl shadow-[0px_1px_2px_0px_rgba(15,41,64,0.04)] outline-1 -outline-offset-1 outline-slate-200 flex flex-col justify-start items-start gap-4 overflow-hidden transition-all font-['Work_Sans',sans-serif]">
       {/* Header matching Figma */}
       <div className="self-stretch inline-flex justify-between items-center">
         <div className="flex justify-start items-center gap-3">
           <div className="size-10 rounded-[20px] flex justify-center items-center">
             <FacebookIcon size={36} />
           </div>
-          <div className="inline-flex flex-col justify-start items-start gap-[3px]">
+          <div className="inline-flex flex-col justify-start items-start gap-0.75">
             <div className="inline-flex justify-start items-center gap-2">
               <div className="text-teal-950 text-base font-semibold font-['Work_Sans'] leading-5">
                 Facebook Messenger
@@ -345,12 +363,12 @@ const FacebookIntegration = ({
         </div>
 
         {isConnected ? (
-          <div className="px-3 py-[5px] bg-emerald-50 rounded-[20px] flex justify-start items-center gap-1.5">
+          <div className="px-3 py-1.25 bg-emerald-50 rounded-[20px] flex justify-start items-center gap-1.5">
             <div className="size-2 bg-emerald-500 rounded-full" />
             <div className="text-emerald-600 text-xs font-medium font-['Work_Sans']">Connected</div>
           </div>
         ) : (
-          <div className="px-3 py-[5px] bg-slate-100 rounded-[20px] flex justify-start items-center gap-1.5">
+          <div className="px-3 py-1.25 bg-slate-100 rounded-[20px] flex justify-start items-center gap-1.5">
             <div className="size-2 bg-slate-400 rounded-full" />
             <div className="text-slate-500 text-xs font-medium font-['Work_Sans']">Not Connected</div>
           </div>
@@ -361,7 +379,7 @@ const FacebookIntegration = ({
       <div className="w-full flex flex-col lg:flex-row justify-start items-stretch gap-4">
         
         {/* Left: Connection Controls */}
-        <div className="flex-1 w-full min-w-0 h-72 relative bg-white rounded-xl outline outline-1 outline-offset-[-1px] outline-slate-200 overflow-hidden flex flex-col justify-between">
+        <div className="flex-1 w-full min-w-0 h-72 relative bg-white rounded-xl outline-1 -outline-offset-1 outline-slate-200 overflow-hidden flex flex-col justify-between">
           
           {/* Disconnected State */}
           {!isConnected && step === 'initial' && (
@@ -486,20 +504,20 @@ const FacebookIntegration = ({
 
               {/* Row 2: AI Auto-Replies Toggle */}
               <div className="w-full h-14 px-4 bg-white border-b border-slate-200 inline-flex justify-between items-center">
-                <div className="inline-flex flex-col justify-start items-start gap-[3px]">
+                <div className="inline-flex flex-col justify-start items-start gap-0.75">
                   <div className="text-teal-950 text-sm font-semibold font-['Work_Sans']">24/7 AI Auto-Replies</div>
                   <div className="text-slate-500 text-xs font-normal font-['Work_Sans']">Respond automatically to patient messages.</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => onToggleMessenger && onToggleMessenger(!messengerEnabled)}
-                  className="w-14 px-1 py-[3px] rounded-full inline-flex flex-col justify-center transition-colors cursor-pointer shrink-0"
+                  className="w-14 px-1 py-0.75 rounded-full inline-flex flex-col justify-center transition-colors cursor-pointer shrink-0"
                   style={{
                     background: messengerEnabled ? '#0D9488' : '#CBD5E1',
                     alignItems: messengerEnabled ? 'flex-end' : 'flex-start',
                   }}
                 >
-                  <div className="size-4 bg-white rounded-full shadow-[0px_1px_2px_-1px_rgba(0,0,0,0.10)] shadow-[0px_1px_3px_0px_rgba(0,0,0,0.10)]" />
+                  <div className="size-4 bg-white rounded-full shadow-[0px_1px_2px_-1px_rgba(0,0,0,0.10),0px_1px_3px_0px_rgba(0,0,0,0.10)]" />
                 </button>
               </div>
 
@@ -510,7 +528,7 @@ const FacebookIntegration = ({
               <div className="w-full h-8 px-4 py-2 bg-emerald-50 inline-flex justify-start items-center gap-2">
                 <div className="size-2.5 bg-emerald-500 rounded-full shrink-0" />
                 <div className="text-emerald-800 text-xs font-normal font-['Work_Sans']">
-                  SmileBot is active and handling incoming patient chats.
+                  Chatbot is active and handling incoming patient chats.
                 </div>
               </div>
             </>
@@ -519,7 +537,7 @@ const FacebookIntegration = ({
         </div>
 
         {/* Right: Live Preview Box (Matches Figma 1:1) */}
-        <div className="w-full lg:w-[534px] h-72 relative bg-white rounded-xl outline outline-1 outline-offset-[-1px] outline-slate-200 overflow-hidden flex flex-col justify-between shrink-0">
+        <div className="w-full lg:w-133.5 h-72 relative bg-white rounded-xl outline-1 -outline-offset-1 outline-slate-200 overflow-hidden flex flex-col justify-between shrink-0">
           
           {/* Header */}
           <div className="w-full h-14 px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 inline-flex justify-between items-center shrink-0">
@@ -589,7 +607,7 @@ const FacebookIntegration = ({
               value={testInput}
               onChange={(e) => setTestInput(e.target.value)}
               placeholder="Type a test message..."
-              className="flex-1 h-8 px-3 bg-white rounded-2xl outline outline-1 outline-offset-[-1px] outline-slate-200 text-slate-700 placeholder-slate-400 text-xs font-normal font-['Work_Sans'] focus:outline-none"
+              className="flex-1 h-8 px-3 bg-white rounded-2xl outline-1 -outline-offset-1 outline-slate-200 text-slate-700 placeholder-slate-400 text-xs font-normal font-['Work_Sans'] focus:outline-none"
             />
             <button
               type="submit"

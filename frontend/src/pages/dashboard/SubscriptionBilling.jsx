@@ -4,7 +4,7 @@ import { getSubscription, changeSubscriptionPlan } from '../../api';
 import { useNotifications } from '../../context/NotificationContext';
 import ConfirmModal from '../../components/ui/ConfirmModal';
 
-export default function SubscriptionBilling() {
+export default function SubscriptionBilling({ onSubscriptionUpdated } = {}) {
   const { showToast } = useNotifications();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
@@ -25,7 +25,20 @@ export default function SubscriptionBilling() {
   };
 
   useEffect(() => {
-    fetchSubscriptionData();
+    let isMounted = true;
+    getSubscription()
+      .then((res) => {
+        if (isMounted) setData(res);
+      })
+      .catch((err) => {
+        console.error('Failed to load subscription:', err);
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handlePlanChangeConfirm = async () => {
@@ -36,6 +49,9 @@ export default function SubscriptionBilling() {
       showToast(res.message || 'Subscription plan updated successfully!', 'success');
       setPendingPlan(null);
       await fetchSubscriptionData();
+      if (typeof onSubscriptionUpdated === 'function') {
+        onSubscriptionUpdated();
+      }
     } catch (err) {
       showToast(err.message || 'Failed to update plan.', 'error');
     } finally {
@@ -53,6 +69,15 @@ export default function SubscriptionBilling() {
   }
 
   const sub = data?.subscription;
+  const plansList = data?.plans || [];
+  const basicPlanData = plansList.find((p) => p.plan_code === 'BASIC');
+  const proPlanData = plansList.find((p) => p.plan_code === 'PRO' || p.plan_code === 'GROWTH');
+  const enterprisePlanData = plansList.find((p) => p.plan_code === 'ENTERPRISE');
+
+  const basicPriceFormatted = basicPlanData ? `₱${Number(basicPlanData.monthly_price).toLocaleString('en-US')}` : '₱990';
+  const proPriceFormatted = proPlanData ? `₱${Number(proPlanData.monthly_price).toLocaleString('en-US')}` : '₱2,490';
+  const enterprisePriceFormatted = enterprisePlanData ? `₱${Number(enterprisePlanData.monthly_price).toLocaleString('en-US')}` : '₱7,500';
+
   const currentPlanCode = sub?.plan?.plan_code || 'ENTERPRISE';
   const currentPlanName = sub?.plan?.plan_name || 'Enterprise';
   const monthlyPriceFormatted = sub?.plan?.monthly_price 
@@ -79,87 +104,87 @@ export default function SubscriptionBilling() {
   return (
     <div className="w-full min-h-full bg-[#F0F4F3] p-4 sm:p-6 flex flex-col items-start gap-4 font-['Work_Sans',sans-serif]">
       {/* ── TOP HERO CARD: Current Plan Summary (node 787:19895) ── */}
-      <div className="w-full bg-white border-[#0E3F39] border-[1.33px] rounded-[12px] p-4 sm:p-[22.5px] flex flex-col md:flex-row justify-between items-start gap-5 shadow-[0px_1px_3px_rgba(0,0,0,0.05)]">
+      <div className="w-full bg-white border-[#0E3F39] border-[1.33px] rounded-xl p-4 sm:p-[22.5px] flex flex-col md:flex-row justify-between items-start gap-5 shadow-[0px_1px_3px_rgba(0,0,0,0.05)]">
         {/* Left column */}
         <div className="flex-1 flex flex-col items-start w-full">
           {/* Badges Row */}
           <div className="flex flex-wrap items-center gap-[11.25px]">
-            <span className="font-['Work_Sans'] font-bold text-[11.25px] leading-[15px] tracking-[0.56px] text-[#8A9DA0] uppercase">
+            <span className="font-['Work_Sans'] font-bold text-[11.25px] leading-3.75 tracking-[0.56px] text-[#8A9DA0] uppercase">
               Current Plan
             </span>
-            <span className="bg-[#D4ECE9] text-[#0E3F39] font-['Work_Sans'] font-bold text-[11.25px] leading-[15px] px-[9.375px] py-[2px] rounded-full">
+            <span className="bg-[#D4ECE9] text-[#0E3F39] font-['Work_Sans'] font-bold text-[11.25px] leading-3.75 px-[9.375px] py-0.5 rounded-full">
               {currentPlanName}
             </span>
-            <span className="bg-[#16A34A] text-white font-['Work_Sans'] font-bold text-[11.25px] leading-[15px] px-[9.375px] py-[2px] rounded-full">
+            <span className="bg-[#16A34A] text-white font-['Work_Sans'] font-bold text-[11.25px] leading-3.75 px-[9.375px] py-0.5 rounded-full">
               {sub?.status === 'active' || !sub?.status ? 'Active' : sub.status}
             </span>
           </div>
 
           {/* Price */}
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-['Work_Sans'] font-bold text-[28px] sm:text-[28.125px] leading-[34px] text-[#1E2939]">
+            <span className="font-['Work_Sans'] font-bold text-[28px] sm:text-[28.125px] leading-8.5 text-[#1E2939]">
               {monthlyPriceFormatted}
             </span>
-            <span className="font-['Work_Sans'] font-normal text-[13.125px] leading-[19px] text-[#8A9DA0]">
+            <span className="font-['Work_Sans'] font-normal text-[13.125px] leading-4.75 text-[#8A9DA0]">
               /month
             </span>
           </div>
 
           {/* Renewal Date */}
-          <p className="mt-1 font-['Work_Sans'] font-normal text-[13.125px] leading-[19px] text-[#5A7A76]">
+          <p className="mt-1 font-['Work_Sans'] font-normal text-[13.125px] leading-4.75 text-[#5A7A76]">
             Renews on {renewDateFormatted}
           </p>
 
           {/* 4 Stat Pills Grid (Dentists, Staff, Patients, Retention) */}
           <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-[11.25px] mt-4">
             {/* Stat 1: Dentists */}
-            <div className="bg-[#F0F4F3] rounded-[8px] p-[11.25px] flex flex-col">
+            <div className="bg-[#F0F4F3] rounded-lg p-[11.25px] flex flex-col">
               <div className="flex items-center gap-1.5">
                 <img src={assets.iconSubUsers} alt="" className="w-3 h-3 object-contain" />
                 <span className="font-['Work_Sans'] font-normal text-[11px] leading-[16.5px] text-[#5A7A76]">
                   Dentists
                 </span>
               </div>
-              <p className="font-['Work_Sans'] font-semibold text-[13.125px] leading-[19px] text-[#1E2939] mt-1">
+              <p className="font-['Work_Sans'] font-semibold text-[13.125px] leading-4.75 text-[#1E2939] mt-1">
                 {stats.dentists_active} of {stats.dentists_limit === 'Unlimited' ? 'unlimited' : `${stats.dentists_limit} active`}
               </p>
             </div>
 
             {/* Stat 2: Staff */}
-            <div className="bg-[#F0F4F3] rounded-[8px] p-[11.25px] flex flex-col">
+            <div className="bg-[#F0F4F3] rounded-lg p-[11.25px] flex flex-col">
               <div className="flex items-center gap-1.5">
                 <img src={assets.iconSubUsers} alt="" className="w-3 h-3 object-contain" />
                 <span className="font-['Work_Sans'] font-normal text-[11px] leading-[16.5px] text-[#5A7A76]">
                   Staff
                 </span>
               </div>
-              <p className="font-['Work_Sans'] font-semibold text-[13.125px] leading-[19px] text-[#1E2939] mt-1">
+              <p className="font-['Work_Sans'] font-semibold text-[13.125px] leading-4.75 text-[#1E2939] mt-1">
                 {stats.staff_active} of {stats.staff_limit === 'Unlimited' ? 'unlimited' : `${stats.staff_limit} seats`}
               </p>
             </div>
 
             {/* Stat 3: Patients */}
-            <div className="bg-[#F0F4F3] rounded-[8px] p-[11.25px] flex flex-col">
+            <div className="bg-[#F0F4F3] rounded-lg p-[11.25px] flex flex-col">
               <div className="flex items-center gap-1.5">
                 <img src={assets.iconSubPatientsCount} alt="" className="w-3 h-3 object-contain" />
                 <span className="font-['Work_Sans'] font-normal text-[11px] leading-[16.5px] text-[#5A7A76]">
                   Patients
                 </span>
               </div>
-              <p className="font-['Work_Sans'] font-semibold text-[13.125px] leading-[19px] text-[#1E2939] mt-1">
+              <p className="font-['Work_Sans'] font-semibold text-[13.125px] leading-4.75 text-[#1E2939] mt-1">
                 {stats.patients_total} total
               </p>
             </div>
 
             {/* Stat 4: Retention */}
-            <div className="bg-[#F0F4F3] rounded-[8px] p-[11.25px] flex flex-col">
+            <div className="bg-[#F0F4F3] rounded-lg p-[11.25px] flex flex-col">
               <div className="flex items-center gap-1.5">
                 <img src={assets.iconSubRetention} alt="" className="w-3 h-3 object-contain" />
                 <span className="font-['Work_Sans'] font-normal text-[11px] leading-[16.5px] text-[#5A7A76]">
                   Retention
                 </span>
               </div>
-              <p className="font-['Work_Sans'] font-semibold text-[13.125px] leading-[19px] text-[#1E2939] mt-1">
+              <p className="font-['Work_Sans'] font-semibold text-[13.125px] leading-4.75 text-[#1E2939] mt-1">
                 {stats.retention}
               </p>
             </div>
@@ -168,9 +193,9 @@ export default function SubscriptionBilling() {
 
         {/* Right column: Billed monthly badge + toggle button */}
         <div className="flex flex-row md:flex-col justify-between items-center md:items-end w-full md:w-auto h-full self-stretch shrink-0 gap-3">
-          <div className="bg-[#F0F4F3] flex items-center gap-1.5 px-[11.25px] py-[5.625px] rounded-[8px]">
+          <div className="bg-[#F0F4F3] flex items-center gap-1.5 px-[11.25px] py-[5.625px] rounded-lg">
             <img src={assets.iconSubCalendarCard} alt="" className="w-3.5 h-3.5 object-contain" />
-            <span className="font-['Work_Sans'] font-normal text-[11.25px] leading-[15px] text-[#5A7A76]">
+            <span className="font-['Work_Sans'] font-normal text-[11.25px] leading-3.75 text-[#5A7A76]">
               Billed monthly
             </span>
           </div>
@@ -178,7 +203,7 @@ export default function SubscriptionBilling() {
           <button
             type="button"
             onClick={() => setShowPlans(!showPlans)}
-            className="flex items-center gap-1.5 text-[#0E3F39] hover:opacity-80 transition-opacity cursor-pointer text-[11.25px] font-['Work_Sans'] font-semibold leading-[15px]"
+            className="flex items-center gap-1.5 text-[#0E3F39] hover:opacity-80 transition-opacity cursor-pointer text-[11.25px] font-['Work_Sans'] font-semibold leading-3.75"
           >
             <span>{showPlans ? 'Hide all plans' : 'View all plans'}</span>
             <div className={`transition-transform duration-200 ${showPlans ? 'rotate-180' : 'rotate-0'}`}>
@@ -192,27 +217,27 @@ export default function SubscriptionBilling() {
       {showPlans && (
         <div className="w-full flex flex-col gap-6 pt-2 animate-in fade-in duration-200">
           <div>
-            <h3 className="font-['Work_Sans'] font-bold text-[13.125px] leading-[19px] text-[#1E2939] tracking-normal">
+            <h3 className="font-['Work_Sans'] font-bold text-[13.125px] leading-4.75 text-[#1E2939] tracking-normal">
               Change Plan
             </h3>
           </div>
 
           {/* 3 Pricing Cards Grid */}
-          <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-[15px] items-stretch">
+          <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-3.75 items-stretch">
             
             {/* 1. Basic Plan Card */}
-            <div className="bg-white border-[1.33px] border-black/10 rounded-[12px] p-[18.75px] flex flex-col justify-between shadow-[0px_1px_2px_rgba(0,0,0,0.03)] hover:border-slate-300 transition-colors">
+            <div className="bg-white border-[1.33px] border-black/10 rounded-xl p-[18.75px] flex flex-col justify-between shadow-[0px_1px_2px_rgba(0,0,0,0.03)] hover:border-slate-300 transition-colors">
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="bg-[#E0E7FF] text-[#3730A3] font-['Work_Sans'] font-semibold text-[11.25px] px-[7.5px] py-[2px] rounded-full">
+                  <span className="bg-[#E0E7FF] text-[#3730A3] font-['Work_Sans'] font-semibold text-[11.25px] px-[7.5px] py-0.5 rounded-full">
                     Basic
                   </span>
                 </div>
 
                 <div className="mt-3">
                   <p className="font-['Work_Sans'] text-[#1E2939]">
-                    <span className="font-bold text-[22.5px] leading-[30px]">₱990</span>
-                    <span className="font-normal text-[11.25px] leading-[15px] text-[#8A9DA0]">/month</span>
+                    <span className="font-bold text-[22.5px] leading-7.5">{basicPriceFormatted}</span>
+                    <span className="font-normal text-[11.25px] leading-3.75 text-[#8A9DA0]">/month</span>
                   </p>
                   <p className="font-['Work_Sans'] font-normal text-[11px] leading-[16.5px] text-[#5A7A76] mt-1">
                     For small clinics just getting started
@@ -257,14 +282,14 @@ export default function SubscriptionBilling() {
               {/* Action Button */}
               <div className="pt-5 mt-auto">
                 {currentPlanCode === 'BASIC' ? (
-                  <div className="w-full py-[9.375px] bg-[#F0FAF9] border-[1.33px] border-[#0E3F39]/20 rounded-[8px] flex items-center justify-center font-['Work_Sans'] font-semibold text-[11.25px] text-[#0E3F39]">
+                  <div className="w-full py-[9.375px] bg-[#F0FAF9] border-[1.33px] border-[#0E3F39]/20 rounded-lg flex items-center justify-center font-['Work_Sans'] font-semibold text-[11.25px] text-[#0E3F39]">
                     ✓ Your Current Plan
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setPendingPlan({ plan_code: 'BASIC', plan_name: 'Basic', action: 'downgrade' })}
-                    className="w-full h-[34px] bg-[#6B7280] hover:bg-[#5a606d] text-white font-['Work_Sans'] font-semibold text-[11.25px] rounded-[8px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                    className="w-full h-8.5 bg-[#6B7280] hover:bg-[#5a606d] text-white font-['Work_Sans'] font-semibold text-[11.25px] rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                   >
                     <span>Downgrade to Basic</span>
                     <img src={assets.iconSubArrowRightSmall} alt="" className="w-3 h-3 object-contain" />
@@ -274,23 +299,23 @@ export default function SubscriptionBilling() {
             </div>
 
             {/* 2. Pro Plan Card (Most Popular) */}
-            <div className="bg-white border-[1.33px] border-black/10 rounded-[12px] p-[18.75px] flex flex-col justify-between relative shadow-[0px_1px_2px_rgba(0,0,0,0.03)] hover:border-slate-300 transition-colors">
+            <div className="bg-white border-[1.33px] border-black/10 rounded-xl p-[18.75px] flex flex-col justify-between relative shadow-[0px_1px_2px_rgba(0,0,0,0.03)] hover:border-slate-300 transition-colors">
               {/* MOST POPULAR Pill */}
-              <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-[#0E3F39] text-white font-['Work_Sans'] font-bold text-[10px] leading-[15px] px-[9.375px] py-[1.875px] rounded-full shadow-xs">
+              <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-[#0E3F39] text-white font-['Work_Sans'] font-bold text-[10px] leading-3.75 px-[9.375px] py-[1.875px] rounded-full shadow-xs">
                 MOST POPULAR
               </div>
 
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="bg-[#FEF3C7] text-[#92400E] font-['Work_Sans'] font-semibold text-[11.25px] px-[7.5px] py-[2px] rounded-full">
+                  <span className="bg-[#FEF3C7] text-[#92400E] font-['Work_Sans'] font-semibold text-[11.25px] px-[7.5px] py-0.5 rounded-full">
                     Pro
                   </span>
                 </div>
 
                 <div className="mt-3">
                   <p className="font-['Work_Sans'] text-[#1E2939]">
-                    <span className="font-bold text-[22.5px] leading-[30px]">₱2,490</span>
-                    <span className="font-normal text-[11.25px] leading-[15px] text-[#8A9DA0]">/month</span>
+                    <span className="font-bold text-[22.5px] leading-7.5">{proPriceFormatted}</span>
+                    <span className="font-normal text-[11.25px] leading-3.75 text-[#8A9DA0]">/month</span>
                   </p>
                   <p className="font-['Work_Sans'] font-normal text-[11px] leading-[16.5px] text-[#5A7A76] mt-1">
                     For growing clinics with multiple dentists
@@ -335,7 +360,7 @@ export default function SubscriptionBilling() {
               {/* Action Button */}
               <div className="pt-5 mt-auto">
                 {currentPlanCode === 'PRO' ? (
-                  <div className="w-full py-[9.375px] bg-[#F0FAF9] border-[1.33px] border-[#0E3F39]/20 rounded-[8px] flex items-center justify-center font-['Work_Sans'] font-semibold text-[11.25px] text-[#0E3F39]">
+                  <div className="w-full py-[9.375px] bg-[#F0FAF9] border-[1.33px] border-[#0E3F39]/20 rounded-lg flex items-center justify-center font-['Work_Sans'] font-semibold text-[11.25px] text-[#0E3F39]">
                     ✓ Your Current Plan
                   </div>
                 ) : (
@@ -346,7 +371,7 @@ export default function SubscriptionBilling() {
                       plan_name: 'Pro', 
                       action: currentPlanCode === 'ENTERPRISE' ? 'downgrade' : 'upgrade' 
                     })}
-                    className="w-full h-[34px] bg-[#6B7280] hover:bg-[#5a606d] text-white font-['Work_Sans'] font-semibold text-[11.25px] rounded-[8px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                    className="w-full h-8.5 bg-[#6B7280] hover:bg-[#5a606d] text-white font-['Work_Sans'] font-semibold text-[11.25px] rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                   >
                     <span>{currentPlanCode === 'ENTERPRISE' ? 'Downgrade to Pro' : 'Upgrade to Pro'}</span>
                     <img src={assets.iconSubArrowRightSmall} alt="" className="w-3 h-3 object-contain" />
@@ -356,21 +381,21 @@ export default function SubscriptionBilling() {
             </div>
 
             {/* 3. Enterprise Plan Card */}
-            <div className="bg-white border-[#0E3F39] border-[1.33px] rounded-[12px] p-[18.75px] flex flex-col justify-between shadow-[0px_2px_8px_rgba(14,63,57,0.08)]">
+            <div className="bg-white border-[#0E3F39] border-[1.33px] rounded-xl p-[18.75px] flex flex-col justify-between shadow-[0px_2px_8px_rgba(14,63,57,0.08)]">
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="bg-[#D4ECE9] text-[#0E3F39] font-['Work_Sans'] font-semibold text-[11.25px] px-[7.5px] py-[2px] rounded-full">
+                  <span className="bg-[#D4ECE9] text-[#0E3F39] font-['Work_Sans'] font-semibold text-[11.25px] px-[7.5px] py-0.5 rounded-full">
                     Enterprise
                   </span>
-                  <span className="bg-[#0E3F39] text-white font-['Work_Sans'] font-bold text-[10px] px-[7.5px] py-[2px] rounded-full">
+                  <span className="bg-[#0E3F39] text-white font-['Work_Sans'] font-bold text-[10px] px-[7.5px] py-0.5 rounded-full">
                     Current
                   </span>
                 </div>
 
                 <div className="mt-3">
                   <p className="font-['Work_Sans'] text-[#1E2939]">
-                    <span className="font-bold text-[22.5px] leading-[30px]">₱7,500</span>
-                    <span className="font-normal text-[11.25px] leading-[15px] text-[#8A9DA0]">/month</span>
+                    <span className="font-bold text-[22.5px] leading-7.5">{enterprisePriceFormatted}</span>
+                    <span className="font-normal text-[11.25px] leading-3.75 text-[#8A9DA0]">/month</span>
                   </p>
                   <p className="font-['Work_Sans'] font-normal text-[11px] leading-[16.5px] text-[#5A7A76] mt-1">
                     For multi-branch clinics and networks
@@ -415,14 +440,14 @@ export default function SubscriptionBilling() {
               {/* Action Button */}
               <div className="pt-5 mt-auto">
                 {currentPlanCode === 'ENTERPRISE' ? (
-                  <div className="w-full py-[9.375px] bg-[#F0FAF9] border-[1.33px] border-[#0E3F39]/20 rounded-[8px] flex items-center justify-center font-['Work_Sans'] font-semibold text-[11.25px] text-[#0E3F39]">
+                  <div className="w-full py-[9.375px] bg-[#F0FAF9] border-[1.33px] border-[#0E3F39]/20 rounded-lg flex items-center justify-center font-['Work_Sans'] font-semibold text-[11.25px] text-[#0E3F39]">
                     ✓ Your Current Plan
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setPendingPlan({ plan_code: 'ENTERPRISE', plan_name: 'Enterprise', action: 'upgrade' })}
-                    className="w-full h-[34px] bg-linear-to-r from-primary to-black hover:opacity-90 text-white font-['Work_Sans'] font-semibold text-[11.25px] rounded-[8px] flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs"
+                    className="w-full h-8.5 bg-linear-to-r from-primary to-black hover:opacity-90 text-white font-['Work_Sans'] font-semibold text-[11.25px] rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs"
                   >
                     <span>Upgrade to Enterprise</span>
                     <img src={assets.iconSubArrowRightSmall} alt="" className="w-3 h-3 object-contain" />
@@ -444,23 +469,23 @@ export default function SubscriptionBilling() {
 
             {/* Responsive Table Container */}
             <div className="w-full overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[700px]">
+              <table className="w-full text-left border-collapse min-w-175">
                 <thead>
                   <tr className="bg-[#F8FAFA] text-[#5A7A76] font-['Work_Sans'] text-[11.25px]">
                     <th className="py-4 px-[18.75px] font-semibold text-[#5A7A76] w-[26%]">
                       Feature
                     </th>
                     <th className="py-4 px-3 text-center font-bold w-[24%]">
-                      <div className="text-[13.125px] text-[#1E2939]">Basic</div>
-                      <div className="text-[11.25px] text-[#8A9DA0] font-normal">₱990/month</div>
+                      <div className="text-[13.125px] text-[#1E2939]">{basicPlanData?.plan_name || 'Basic'}</div>
+                      <div className="text-[11.25px] text-[#8A9DA0] font-normal">{basicPriceFormatted}/month</div>
                     </th>
                     <th className="py-4 px-3 text-center font-bold w-[24%]">
-                      <div className="text-[13.125px] text-[#1E2939]">Pro</div>
-                      <div className="text-[11.25px] text-[#8A9DA0] font-normal">₱2,490/month</div>
+                      <div className="text-[13.125px] text-[#1E2939]">{proPlanData?.plan_name || 'Pro'}</div>
+                      <div className="text-[11.25px] text-[#8A9DA0] font-normal">{proPriceFormatted}/month</div>
                     </th>
                     <th className="py-3 px-3 text-center font-bold w-[26%] bg-[#F8FDFC]">
-                      <div className="text-[13.125px] text-[#0E3F39]">Enterprise</div>
-                      <div className="text-[11.25px] text-[#8A9DA0] font-normal">₱7,500/month</div>
+                      <div className="text-[13.125px] text-[#0E3F39]">{enterprisePlanData?.plan_name || 'Enterprise'}</div>
+                      <div className="text-[11.25px] text-[#8A9DA0] font-normal">{enterprisePriceFormatted}/month</div>
                       <div className="text-[10px] text-[#0E3F39] font-bold mt-0.5">▲ Current</div>
                     </th>
                   </tr>
@@ -556,7 +581,7 @@ export default function SubscriptionBilling() {
 
           {/* ── FOOTER SUPPORT LINK ── */}
           <div className="w-full text-center py-4">
-            <p className="font-['Work_Sans'] font-normal text-[11.25px] leading-[15px] text-[#A0B0B3]">
+            <p className="font-['Work_Sans'] font-normal text-[11.25px] leading-3.75 text-[#A0B0B3]">
               Need to cancel your subscription or have billing questions?{' '}
               <a
                 href="mailto:support@pivodent.ph"
