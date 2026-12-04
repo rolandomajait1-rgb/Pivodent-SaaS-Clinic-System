@@ -14,6 +14,7 @@ class EhrTest extends TestCase
 
     protected $clinicA;
     protected $staffA;
+    protected $doctorA;
     protected $patientA;
 
     protected $clinicB;
@@ -40,6 +41,14 @@ class EhrTest extends TestCase
             'email' => 'a@clinic.com',
             'password' => Hash::make('password'),
             'role' => 'owner'
+        ]);
+        $this->doctorA = ClinicStaff::create([
+            'clinic_id' => $this->clinicA->id,
+            'name' => 'Dr. Dentist A',
+            'email' => 'dentist-a@clinic.com',
+            'password' => Hash::make('password'),
+            'role' => 'doctor',
+            'permissions' => ['role_title' => 'Dentist'],
         ]);
         $this->patientA = Patient::create([
             'clinic_id' => $this->clinicA->id,
@@ -100,6 +109,7 @@ class EhrTest extends TestCase
 
         $response = $this->getJson("/api/dashboard/patients/{$this->patientA->id}/ehr");
 
+
         $response->assertStatus(200)
             ->assertJsonStructure([
                 'patient',
@@ -119,7 +129,7 @@ class EhrTest extends TestCase
 
     public function test_can_create_patient_soap_note(): void
     {
-        Sanctum::actingAs($this->staffA);
+        Sanctum::actingAs($this->doctorA);
 
         $payload = [
             'subjective' => 'Sharp pain on chewing, upper right quadrant.',
@@ -150,7 +160,7 @@ class EhrTest extends TestCase
 
     public function test_can_create_patient_prescription(): void
     {
-        Sanctum::actingAs($this->staffA);
+        Sanctum::actingAs($this->doctorA);
 
         $payload = [
             'prescription_date' => now()->toDateString(),
@@ -183,6 +193,7 @@ class EhrTest extends TestCase
         Sanctum::actingAs($this->staffB);
 
         $response = $this->getJson("/api/dashboard/patients/{$this->patientA->id}/ehr");
+
         // Should return 404 since it's scoped to Clinic B and doesn't exist there
         $response->assertStatus(404);
 

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\{Tenant, Clinic, ClinicStaff, Patient, ChatSession, PatientHistory, Prescription, Appointment, DentalService};
 use Tests\TestCase;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 class PatientPortalWebviewTest extends TestCase
@@ -127,8 +128,17 @@ class PatientPortalWebviewTest extends TestCase
             'items' => [['name' => 'Amoxicillin', 'dosage' => '500mg', 'quantity' => 21]],
         ]);
 
-        // Request patient portal URL
-        $response = $this->get(route('webview.patient_portal', ['sessionId' => $this->sessionA->session_id]));
+        // Unsigned request must be rejected with 403
+        $unsignedRes = $this->get(route('webview.patient_portal', ['sessionId' => $this->sessionA->session_id]));
+        $unsignedRes->assertStatus(403);
+
+        // Request patient portal URL with temporary signed URL
+        $signedUrl = URL::temporarySignedRoute(
+            'webview.patient_portal',
+            now()->addMinutes(30),
+            ['sessionId' => $this->sessionA->session_id]
+        );
+        $response = $this->get($signedUrl);
 
         $response->assertStatus(200);
         $response->assertSee('Patient A');
@@ -139,11 +149,16 @@ class PatientPortalWebviewTest extends TestCase
     }
 
     /**
-     * Test 404 is returned for an invalid session ID
+     * Test 404 is returned for an invalid session ID (even with valid signature)
      */
     public function test_patient_portal_returns_404_for_invalid_session_id(): void
     {
-        $response = $this->get('/webview/patient/portal/invalid-uuid');
+        $signedUrl = URL::temporarySignedRoute(
+            'webview.patient_portal',
+            now()->addMinutes(30),
+            ['sessionId' => 'invalid-uuid']
+        );
+        $response = $this->get($signedUrl);
         $response->assertStatus(404);
     }
 
@@ -161,9 +176,31 @@ class PatientPortalWebviewTest extends TestCase
             'last_interaction_at' => now(),
         ]);
 
-        $response = $this->get(route('webview.patient_portal', ['sessionId' => $emptySession->session_id]));
+        $signedUrl = URL::temporarySignedRoute(
+            'webview.patient_portal',
+            now()->addMinutes(30),
+            ['sessionId' => $emptySession->session_id]
+        );
+        $response = $this->get($signedUrl);
 
         $response->assertStatus(200);
         $response->assertSee('Walang Record / No History');
+    }
+
+    /**
+     * Test expired session is rejected with 410 Gone
+     */
+    public function test_patient_portal_rejects_expired_session(): void
+    {
+        $this->sessionA->update(['last_interaction_at' => now()->subMinutes(45)]);
+
+        $signedUrl = URL::temporarySignedRoute(
+            'webview.patient_portal',
+            now()->addMinutes(30),
+            ['sessionId' => $this->sessionA->session_id]
+        );
+        $response = $this->get($signedUrl);
+
+        $response->assertStatus(410);
     }
 }

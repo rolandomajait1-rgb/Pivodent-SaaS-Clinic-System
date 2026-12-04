@@ -91,11 +91,11 @@ class SecurityHardeningTest extends TestCase
     }
 
     /**
-     * Test 3: Doctor or Admin CAN issue prescriptions
+     * Test 3: Licensed Dentist/Doctor CAN issue prescriptions (while non-dentist Clinic Owner is blocked)
      */
     public function test_dentist_can_issue_prescriptions(): void
     {
-        $doctor = ClinicStaff::where('email', 'doctor@happysmiles.com')->first();
+        $doctor = ClinicStaff::where('email', 'doctor2@happysmiles.com')->firstOrFail();
         $patient = Patient::create([
             'clinic_id' => $doctor->clinic_id,
             'full_name' => 'Jane Patient',
@@ -118,6 +118,48 @@ class SecurityHardeningTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertJsonPath('success', true);
+    }
+
+    public function test_system_cron_endpoint_requires_valid_secret(): void
+    {
+        config(['services.cron.secret' => 'super-secret-cron-key']);
+
+        $this->postJson('/api/system/cron')->assertStatus(403);
+
+        $this->withHeaders(['X-Cron-Secret' => 'wrong-secret'])
+            ->postJson('/api/system/cron')
+            ->assertStatus(403);
+
+        $this->withHeaders(['X-Cron-Secret' => 'super-secret-cron-key'])
+            ->postJson('/api/system/cron')
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+    }
+
+    public function test_production_bootstrap_seeder_is_idempotent(): void
+    {
+        config([
+            'services.superadmin.email' => 'prod.super@pivodent.io',
+            'services.superadmin.password' => 'StrongPass123!',
+            'services.superadmin.name' => 'Prod Superadmin',
+        ]);
+
+        // Clear existing plans & superadmins to simulate fresh production DB
+        \App\Models\Subscription::query()->delete();
+        \App\Models\SubscriptionPlan::query()->delete();
+        \App\Models\User::where('is_superadmin', true)->delete();
+
+        $this->seed(\Database\Seeders\ProductionBootstrapSeeder::class);
+        $this->assertEquals(4, \App\Models\SubscriptionPlan::count());
+        $this->assertDatabaseHas('users', [
+            'email' => 'prod.super@pivodent.io',
+            'is_superadmin' => true,
+        ]);
+
+        // Running again must not duplicate plans or overwrite superadmin
+        $this->seed(\Database\Seeders\ProductionBootstrapSeeder::class);
+        $this->assertEquals(4, \App\Models\SubscriptionPlan::count());
+        $this->assertEquals(1, \App\Models\User::where('is_superadmin', true)->count());
     }
 
     /**
@@ -149,13 +191,19 @@ class SecurityHardeningTest extends TestCase
      */
     public function test_security_headers_enforced(): void
     {
-        $clinic = Clinic::first();
-        $response = $this->getJson("/api/public/clinics/{$clinic->slug}/info");
+        // Standard endpoints enforce strict clickjacking protection (DENY / frame-ancestors 'none')
+        $rootResponse = $this->getJson('/');
+        $rootResponse->assertHeader('X-Frame-Options', 'DENY');
+        $rootResponse->assertHeader('X-Content-Type-Options', 'nosniff');
+        $rootResponse->assertHeader('X-XSS-Protection', '1; mode=block');
+        $this->assertStringContainsString("frame-ancestors 'none'", $rootResponse->headers->get('Content-Security-Policy'));
 
-        $response->assertHeader('X-Frame-Options', 'DENY');
-        $response->assertHeader('X-Content-Type-Options', 'nosniff');
-        $response->assertHeader('X-XSS-Protection', '1; mode=block');
-        $this->assertStringContainsString("frame-ancestors 'none'", $response->headers->get('Content-Security-Policy'));
+        // Public portal endpoints allow authorized Facebook/Messenger webview framing
+        $clinic = Clinic::first();
+        $publicResponse = $this->getJson("/api/public/clinics/{$clinic->slug}/info");
+        $publicResponse->assertHeader('X-Content-Type-Options', 'nosniff');
+        $publicResponse->assertHeader('X-XSS-Protection', '1; mode=block');
+        $this->assertStringContainsString("frame-ancestors 'self' https://*.facebook.com https://*.messenger.com", $publicResponse->headers->get('Content-Security-Policy'));
     }
 
     /**

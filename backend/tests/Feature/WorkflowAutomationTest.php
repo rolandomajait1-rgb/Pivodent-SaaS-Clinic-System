@@ -96,7 +96,17 @@ class WorkflowAutomationTest extends TestCase
 
     public function test_test_email_workflow_endpoint(): void
     {
-        $response = $this->actingAs($this->staff, 'sanctum')
+        $owner = ClinicStaff::create([
+            'clinic_id' => $this->clinic->id,
+            'name' => 'Clinic Owner',
+            'email' => 'owner@smilecare.com',
+            'password' => bcrypt('password123'),
+            'role' => 'owner',
+            'is_active' => true,
+            'email_verified_at' => now(),
+        ]);
+
+        $response = $this->actingAs($owner, 'sanctum')
             ->postJson('/api/dashboard/settings/test-email', [
                 'email' => 'maria@example.com',
                 'subject' => 'Test Subject for {patient_name}',

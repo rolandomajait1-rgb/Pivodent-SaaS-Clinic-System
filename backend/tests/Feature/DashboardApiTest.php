@@ -320,4 +320,50 @@ class DashboardApiTest extends TestCase
         $this->assertGreaterThanOrEqual(1, $appointment->queue_number);
         $this->assertStringContainsString('Late arrival - moved to end of queue', $appointment->staff_notes);
     }
+
+    public function test_staff_can_change_password_from_profile(): void
+    {
+        $staff = ClinicStaff::where('email', 'doctor@happysmiles.com')->first();
+        $otherToken = $staff->createToken('other-device');
+        $currentToken = $staff->createToken('current-device');
+
+        // Wrong current password rejected
+        $this->withToken($currentToken->plainTextToken)
+            ->putJson('/api/dashboard/auth/password', [
+                'current_password' => 'wrong-password',
+                'password' => 'NewSecurePass123!',
+                'password_confirmation' => 'NewSecurePass123!',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['current_password']);
+
+        // Reusing same password rejected
+        $this->withToken($currentToken->plainTextToken)
+            ->putJson('/api/dashboard/auth/password', [
+                'current_password' => 'password',
+                'password' => 'password',
+                'password_confirmation' => 'password',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['password']);
+
+        // Valid password change succeeds and revokes other tokens
+        $this->withToken($currentToken->plainTextToken)
+            ->putJson('/api/dashboard/auth/password', [
+                'current_password' => 'password',
+                'password' => 'NewSecurePass123!',
+                'password_confirmation' => 'NewSecurePass123!',
+            ])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        $this->assertDatabaseMissing('personal_access_tokens', ['id' => $otherToken->accessToken->id]);
+        $this->assertDatabaseHas('personal_access_tokens', ['id' => $currentToken->accessToken->id]);
+
+        // Can log in with the new password
+        $this->postJson('/api/dashboard/auth/login', [
+            'email' => $staff->email,
+            'password' => 'NewSecurePass123!',
+        ])->assertStatus(200)->assertJsonStructure(['token', 'user']);
+    }
 }
