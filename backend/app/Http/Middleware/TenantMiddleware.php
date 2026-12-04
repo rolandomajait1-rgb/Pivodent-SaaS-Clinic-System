@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Tenancy\TenantContext;
 use App\Tenancy\TenantManager;
 use Closure;
 use Illuminate\Http\Request;
@@ -23,6 +24,10 @@ class TenantMiddleware
     {
         $this->tenantManager->resolveTenantFromRequest($request);
 
-        return $next($request);
+        try {
+            return $next($request);
+        } finally {
+            TenantContext::clear();
+        }
     }
 }

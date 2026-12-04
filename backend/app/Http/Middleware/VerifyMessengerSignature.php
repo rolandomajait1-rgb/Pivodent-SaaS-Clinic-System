@@ -28,7 +28,7 @@ class VerifyMessengerSignature
             return response('Forbidden', 403);
         }
 
-        $appSecret = config('services.facebook.app_secret', env('MESSENGER_APP_SECRET'));
+        $appSecret = config('services.facebook.app_secret');
 
         if (!$appSecret) {
             \Illuminate\Support\Facades\Log::error('MESSENGER_APP_SECRET is not configured.');
@@ -40,7 +40,6 @@ class VerifyMessengerSignature
 
         if (!hash_equals($expectedSignature, $signature)) {
             \Illuminate\Support\Facades\Log::warning('Messenger webhook signature mismatch.', [
-                'expected' => $expectedSignature,
                 'actual' => $signature,
             ]);
             return response('Forbidden', 403);

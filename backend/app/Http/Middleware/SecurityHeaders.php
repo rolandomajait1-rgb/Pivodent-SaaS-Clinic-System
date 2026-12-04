@@ -24,10 +24,10 @@ class SecurityHeaders
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
 
         // Clickjacking protection: DENY iframe embedding across the app,
-        // but permit authorized Facebook Messenger domains for the patient webview portal
-        if ($request->is('webview/*')) {
+        // but permit authorized Facebook Messenger and external webview domains for patient portal and booking
+        if ($request->is('webview/*') || $request->is('book/*') || $request->is('book') || $request->is('api/public/*')) {
             $response->headers->remove('X-Frame-Options');
-            $response->headers->set('Content-Security-Policy', "default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://*.facebook.com https://*.messenger.com;");
+            $response->headers->set('Content-Security-Policy', "default-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' https: data:; img-src 'self' data: https: blob:; connect-src 'self' https: http:; frame-ancestors 'self' https://*.facebook.com https://*.messenger.com;");
         } else {
             $response->headers->set('X-Frame-Options', 'DENY');
             $response->headers->set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none';");
