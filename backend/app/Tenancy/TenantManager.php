@@ -27,13 +27,20 @@ class TenantManager
 
         // 2. Check Subdomain / Host (unauthenticated header-based tenant switching removed)
         if (!$clinic) {
-            $host = $request->getHost();
-            $subdomain = explode('.', $host)[0] ?? null;
+            $host = strtolower((string) $request->getHost());
+            $centralDomains = array_map(
+                static fn ($domain) => strtolower(trim((string) $domain)),
+                (array) config('tenancy.central_domains', [])
+            );
 
-            if ($subdomain && !in_array($subdomain, ['localhost', '127', 'admin', 'superadmin', 'api'])) {
-                $tenant = Tenant::where('subdomain', $subdomain)->first();
-                if ($tenant) {
-                    $clinic = $tenant->clinics()->first();
+            if (!in_array($host, $centralDomains, true)) {
+                $subdomain = explode('.', $host)[0] ?? null;
+
+                if ($subdomain && !in_array($subdomain, ['localhost', '127', 'admin', 'superadmin', 'api'], true)) {
+                    $tenant = Tenant::where('subdomain', $subdomain)->first();
+                    if ($tenant) {
+                        $clinic = $tenant->clinics()->first();
+                    }
                 }
             }
         }

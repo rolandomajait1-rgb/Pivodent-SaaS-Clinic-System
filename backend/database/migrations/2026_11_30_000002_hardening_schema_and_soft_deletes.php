@@ -31,23 +31,23 @@ return new class extends Migration
             }
         }
 
-        // 3. Ensure PostgreSQL / MySQL enum CHECK constraints permit 'pending' on clinics.status
-        //    and 'skipped' on notifications.status. (SQLite tests use TEXT columns or recreate checks.)
+        // 3. Ensure PostgreSQL / MySQL enum CHECK constraints permit all lifecycle statuses on clinics.status
+        //    and notifications.status. (SQLite tests use TEXT columns or recreate checks.)
         if ($driver === 'pgsql') {
             if (Schema::hasTable('clinics')) {
                 DB::statement('ALTER TABLE clinics DROP CONSTRAINT IF EXISTS clinics_status_check');
-                DB::statement("ALTER TABLE clinics ADD CONSTRAINT clinics_status_check CHECK (status IN ('pending', 'active', 'suspended', 'cancelled'))");
+                DB::statement("ALTER TABLE clinics ADD CONSTRAINT clinics_status_check CHECK (status IN ('pending', 'trial', 'active', 'suspended', 'expired', 'cancelled'))");
             }
             if (Schema::hasTable('notifications')) {
                 DB::statement('ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_status_check');
-                DB::statement("ALTER TABLE notifications ADD CONSTRAINT notifications_status_check CHECK (status IN ('pending', 'sent', 'failed', 'skipped'))");
+                DB::statement("ALTER TABLE notifications ADD CONSTRAINT notifications_status_check CHECK (status IN ('pending', 'sent', 'delivered', 'failed', 'skipped'))");
             }
         } elseif ($driver === 'mysql' || $driver === 'mariadb') {
             if (Schema::hasTable('clinics')) {
-                DB::statement("ALTER TABLE clinics MODIFY status ENUM('pending', 'active', 'suspended', 'cancelled') DEFAULT 'active'");
+                DB::statement("ALTER TABLE clinics MODIFY status ENUM('pending', 'trial', 'active', 'suspended', 'expired', 'cancelled') DEFAULT 'trial'");
             }
             if (Schema::hasTable('notifications')) {
-                DB::statement("ALTER TABLE notifications MODIFY status ENUM('pending', 'sent', 'failed', 'skipped') DEFAULT 'pending'");
+                DB::statement("ALTER TABLE notifications MODIFY status ENUM('pending', 'sent', 'delivered', 'failed', 'skipped') DEFAULT 'pending'");
             }
         }
     }

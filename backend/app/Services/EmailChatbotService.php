@@ -102,7 +102,7 @@ class EmailChatbotService
                 'clinic_id' => $clinic->id,
                 'patient_id' => $patient->id,
                 'appointment_id' => null,
-                'notification_type' => 'confirmation',
+                'notification_type' => 'booking_confirmation',
                 'message' => "Auto-Reply ({$intent}) — Subject: {$reply['subject']}",
                 'channel' => 'email',
                 'status' => $sent ? 'sent' : 'failed',

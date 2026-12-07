@@ -129,11 +129,11 @@ class Clinic extends Model
     }
 
     /**
-     * Check if clinic has active subscription
+     * Check if clinic has active subscription (active or unexpired trial)
      */
     public function hasActiveSubscription(): bool
     {
-        if (!$this->isActive()) {
+        if (!in_array(strtolower((string) $this->status), ['active', 'trial'], true)) {
             return false;
         }
 

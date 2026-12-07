@@ -405,7 +405,7 @@ class ValidationSecurityTest extends TestCase
             'plan_code' => 'LEGACY_OFF',
         ])->assertStatus(422)->assertJsonValidationErrors(['plan_code']);
 
-        // Prescription rejects empty items
+        // Prescription requires dentist/doctor RBAC (403 for non-dentist owner) and rejects empty items (422)
         $patient = Patient::create([
             'clinic_id' => $owner->clinic_id,
             'full_name' => 'Rx Patient',
@@ -415,7 +415,25 @@ class ValidationSecurityTest extends TestCase
             'prescription_date' => now()->toDateString(),
             'doctor_name' => 'Dr. Test',
             'items' => [],
+        ])->assertStatus(403);
+
+        $dentist = ClinicStaff::create([
+            'clinic_id' => $owner->clinic_id,
+            'name' => 'Dr. Rx Validator',
+            'email' => 'rx-validator@happysmiles.com',
+            'password' => Hash::make('Password123!'),
+            'role' => 'doctor',
+            'permissions' => ['role_title' => 'Dentist'],
+            'is_active' => true,
+            'email_verified_at' => now(),
+        ]);
+        Sanctum::actingAs($dentist);
+        $this->postJson("/api/dashboard/patients/{$patient->id}/prescriptions", [
+            'prescription_date' => now()->toDateString(),
+            'doctor_name' => 'Dr. Test',
+            'items' => [],
         ])->assertStatus(422)->assertJsonValidationErrors(['items']);
+        Sanctum::actingAs($owner);
 
         // Inbox reply rejects invalid conversation_id format (422) and nonexistent conversation (404)
         $this->postJson('/api/dashboard/inbox/reply', [
@@ -693,5 +711,41 @@ class ValidationSecurityTest extends TestCase
         $this->assertFalse($mailService->isAllowedSmtpHost('10.0.0.1'));
         $this->assertFalse($mailService->isAllowedSmtpHost('localhost'));
         $this->assertTrue($mailService->isAllowedSmtpHost('smtp.gmail.com'));
+    }
+
+    public function test_trial_clinic_with_active_trial_subscription_passes_has_active_subscription(): void
+    {
+        $tenant = Tenant::create(['tenant_name' => 'Trial Clinic Tenant', 'subdomain' => 'trial-clinic-test']);
+        $clinic = Clinic::create([
+            'tenant_id' => $tenant->id,
+            'clinic_name' => 'Trial Smiles Dental',
+            'owner_name' => 'Dr. Trial',
+            'email' => 'trial@smiles.test',
+            'contact_number' => '09175550001',
+            'address' => 'Manila',
+            'status' => 'trial',
+        ]);
+
+        $plan = SubscriptionPlan::first();
+        $subscription = \App\Models\Subscription::create([
+            'clinic_id' => $clinic->id,
+            'subscription_plan_id' => $plan->id,
+            'status' => 'trial',
+            'start_date' => now(),
+            'end_date' => now()->addDays(30),
+            'trial_ends_at' => now()->addDays(30),
+        ]);
+
+        // Unexpired trial clinic must be allowed to use chatbot / services
+        $this->assertTrue($clinic->fresh()->hasActiveSubscription());
+
+        // Expired trial must be blocked
+        $subscription->update(['trial_ends_at' => now()->subDay()]);
+        $this->assertFalse($clinic->fresh()->hasActiveSubscription());
+
+        // Suspended clinic must be blocked even if subscription dates are valid
+        $subscription->update(['status' => 'active', 'trial_ends_at' => null, 'end_date' => now()->addDays(30)]);
+        $clinic->update(['status' => 'suspended']);
+        $this->assertFalse($clinic->fresh()->hasActiveSubscription());
     }
 }

@@ -241,12 +241,16 @@ class DashboardApiTest extends TestCase
             $afterAllRead = $this->getJson('/api/dashboard/notifications');
             $this->assertEquals(0, $afterAllRead->json('unread_count'));
 
-            // Test clear-all
+            // Test clear-all empties recent feed, while ?history=1 still returns past history
             $clearResp = $this->deleteJson('/api/dashboard/notifications');
             $clearResp->assertStatus(200)->assertJson(['success' => true]);
 
             $afterClear = $this->getJson('/api/dashboard/notifications');
             $this->assertEmpty($afterClear->json('notifications'));
+
+            $historyResp = $this->getJson('/api/dashboard/notifications?history=1');
+            $historyResp->assertStatus(200)->assertJsonPath('is_history', true);
+            $this->assertNotEmpty($historyResp->json('notifications'));
         }
     }
 

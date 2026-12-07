@@ -3,21 +3,80 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowsClockwise,
   Buildings,
-  ChatCircleDots,
+  CaretLeft,
   Check,
   CheckCircle,
   Clock,
   EnvelopeSimple,
+  Globe,
   MapPin,
   Phone,
-  Sparkle,
+  ShieldCheck,
   WarningCircle,
 } from '@phosphor-icons/react';
 import { updateSettings, addService } from '../../api';
 import { apiFetch } from '../../api/client';
 import { useNotifications } from '../../context/NotificationContext';
 import assets from '../../assets';
+
+function MessengerGlyph({ size = 20, className = '' }) {
+  return (
+    <svg viewBox="0 0 36 36" width={size} height={size} className={`shrink-0 ${className}`} fill="none" aria-hidden="true">
+      <path
+        d="M18 0C8.05887 0 0 7.575 0 16.92C0 22.245 2.61 27 6.705 30.15V36L12.345 32.895C14.13 33.39 16.005 33.66 18 33.66C27.9411 33.66 36 26.085 36 16.74C36 7.575 27.9411 0 18 0Z"
+        fill="url(#onboarding_messenger_grad)"
+      />
+      <path
+        d="M7.2002 21.6002L15.3002 12.9752L19.6502 17.3252L28.2002 12.9752L20.1002 21.6002L15.7502 17.2502L7.2002 21.6002Z"
+        fill="white"
+      />
+      <defs>
+        <linearGradient id="onboarding_messenger_grad" x1="0" y1="0" x2="36" y2="33.66" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#0099FF" />
+          <stop offset="0.6" stopColor="#A033FF" />
+          <stop offset="1" stopColor="#FF5280" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
+function FacebookMark({ size = 16, className = '' }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} className={`shrink-0 ${className}`} fill="currentColor" aria-hidden="true">
+      <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.236 2.686.236v2.971H15.83c-1.491 0-1.956.93-1.956 1.886v2.267h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073Z" />
+    </svg>
+  );
+}
+
+const GREETING_PRESETS = [
+  {
+    id: 'warm',
+    label: 'Warm',
+    welcome:
+      'Hello! Welcome to {clinic_name}. I can help you book an appointment, check available schedules, or answer questions about our dental services.',
+    notes:
+      'Teeth cleaning starts at PHP 600. We accept Cash, GCash, and major HMO cards.',
+  },
+  {
+    id: 'concise',
+    label: 'Concise',
+    welcome:
+      'Hi, thanks for messaging {clinic_name}. Tap Book Appointment below to pick a date, or ask us about services and clinic hours.',
+    notes:
+      'Walk-ins are accommodated based on chair availability. For urgent concerns, call {clinic_phone}.',
+  },
+  {
+    id: 'bilingual',
+    label: 'EN / Taglish',
+    welcome:
+      'Hello po! Welcome to {clinic_name}. Pwede po kayong mag-book ng appointment dito, mag-check ng available slots, o magtanong tungkol sa aming services.',
+    notes:
+      'Starts at PHP 600 for teeth cleaning. Tumatanggap po kami ng Cash, GCash, at piling HMO cards.',
+  },
+];
 
 function validateFacebookOAuthUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -79,20 +138,31 @@ export default function OnboardingWizard({ clinicData, onComplete }) {
   });
 
   // Step 3: Messenger Auto-Reply
-  const [chatbotWelcome, setChatbotWelcome] = useState(
-    'Hello! Welcome to {clinic_name}. I can help you book an appointment, check available schedules, or answer questions about our dental services.'
-  );
-  const [chatbotInstructions, setChatbotInstructions] = useState(
-    'Teeth cleaning starts at PHP 600. We accept Cash, GCash, and major HMO cards.'
-  );
+  const [activePreset, setActivePreset] = useState('warm');
+  const [chatbotWelcome, setChatbotWelcome] = useState(GREETING_PRESETS[0].welcome);
+  const [chatbotInstructions, setChatbotInstructions] = useState(GREETING_PRESETS[0].notes);
 
   // Step 4: Channels (Facebook Messenger OAuth)
   const [fbConnected, setFbConnected] = useState(() => !!clinicData?.fb_page_integration?.is_active);
+  const [connectedPage, setConnectedPage] = useState(() =>
+    clinicData?.fb_page_integration?.is_active
+      ? {
+          id: clinicData.fb_page_integration.fb_page_id || '',
+          name: clinicData.fb_page_integration.fb_page_name || clinicData?.clinic_name || 'Connected Page',
+        }
+      : null
+  );
   const [fbPages, setFbPages] = useState([]);
   const [selectingFbPage, setSelectingFbPage] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
   const [oauthError, setOauthError] = useState('');
   const [oauthSuccess, setOauthSuccess] = useState('');
+
+  const handleSelectGreetingPreset = (preset) => {
+    setActivePreset(preset.id);
+    setChatbotWelcome(preset.welcome);
+    setChatbotInstructions(preset.notes);
+  };
 
   const resolveApiBaseUrl = () => {
     const rawApi = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '';
@@ -185,6 +255,7 @@ export default function OnboardingWizard({ clinicData, onComplete }) {
       if (!res.ok) throw new Error(data.message || data.error || 'Failed to connect Facebook page.');
 
       setFbConnected(true);
+      setConnectedPage({ id: page.id, name: page.name });
       setSelectingFbPage(false);
       setOauthSuccess(`Connected to ${page.name}.`);
     } catch (err) {
@@ -328,7 +399,7 @@ export default function OnboardingWizard({ clinicData, onComplete }) {
         initial={{ opacity: 0, scale: 0.98, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-        className="bg-white border border-[#dfeae8] rounded-2xl w-full max-w-[980px] lg:h-[min(640px,90vh)] max-h-[92vh] shadow-[0_24px_60px_rgba(10,36,33,0.22)] flex flex-col overflow-hidden"
+        className="bg-white border border-[#dfeae8] rounded-2xl w-full max-w-[1000px] lg:h-[min(672px,90vh)] max-h-[92vh] shadow-[0_24px_60px_rgba(10,36,33,0.22)] flex flex-col overflow-hidden"
       >
         {/* ── UNIFIED FULL-WIDTH HEADER & STEPPER ── */}
         <div className="px-5 sm:px-7 py-4 border-b border-[#e6efed] bg-white shrink-0 flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
@@ -603,167 +674,380 @@ export default function OnboardingWizard({ clinicData, onComplete }) {
 
                 {/* STEP 3: Auto-Reply */}
                 {step === 3 && (
-                  <div className="space-y-4">
-                    <div>
-                      <h2 className="text-[19px] font-bold text-[#102f2e] tracking-tight">
-                        Messenger auto-reply
-                      </h2>
-                      <p className="text-[13px] text-[#708a87] mt-1">
-                        Set the instant greeting sent to patients who message your clinic.
-                      </p>
+                  <div className="space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6d8582] mb-1">
+                          Messenger Greeting
+                        </p>
+                        <h2 className="text-[20px] font-bold text-[#102f2e] tracking-[-0.015em]">
+                          Craft your first impression
+                        </h2>
+                        <p className="text-[13px] text-[#637c79] mt-1">
+                          Sent automatically when a patient opens a chat with your Facebook Page.
+                        </p>
+                      </div>
+
+                      <div className="inline-flex items-center p-1 rounded-xl bg-[#f3f7f6] border border-[#e2ebe9] self-start sm:self-auto shrink-0">
+                        {GREETING_PRESETS.map((preset) => {
+                          const isCurrent = activePreset === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => handleSelectGreetingPreset(preset)}
+                              className={`px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition-all cursor-pointer ${
+                                isCurrent
+                                  ? 'bg-white text-[#102f2e] shadow-[0_1px_3px_rgba(16,47,46,0.08)]'
+                                  : 'text-[#6c8582] hover:text-[#102f2e]'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="space-y-4">
                       <div>
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <label className="text-[12px] font-semibold text-[#294c49]">
-                            Welcome Greeting
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <label className="text-[12px] font-semibold text-[#234340]">
+                            Welcome Message
                           </label>
                           <div className="flex items-center gap-1.5">
-                            {['{clinic_name}', '{clinic_phone}'].map((tag) => (
+                            {[
+                              { tag: '{clinic_name}', label: 'Clinic name' },
+                              { tag: '{clinic_phone}', label: 'Phone' },
+                              { tag: '{clinic_address}', label: 'Address' },
+                            ].map((item) => (
                               <button
-                                key={tag}
+                                key={item.tag}
                                 type="button"
-                                onClick={() => setChatbotWelcome((prev) => `${prev} ${tag}`.trim())}
-                                className="text-[10.5px] font-mono text-[#004E47] bg-[#f0f7f6] hover:bg-[#e1efed] border border-[#d6e8e5] px-2 py-0.5 rounded-md transition-colors cursor-pointer"
+                                onClick={() => {
+                                  setActivePreset('custom');
+                                  setChatbotWelcome((prev) => `${prev} ${item.tag}`.trim());
+                                }}
+                                className="text-[11px] font-medium text-[#315551] bg-[#f4f8f7] hover:bg-[#e8f1ef] border border-[#dde8e6] px-2 py-0.5 rounded-md transition-colors cursor-pointer"
                               >
-                                +{tag}
+                                + {item.label}
                               </button>
                             ))}
                           </div>
                         </div>
                         <textarea
                           value={chatbotWelcome}
-                          onChange={(e) => setChatbotWelcome(e.target.value)}
+                          onChange={(e) => {
+                            setActivePreset('custom');
+                            setChatbotWelcome(e.target.value);
+                          }}
                           rows={4}
                           maxLength={1000}
-                          className="w-full p-3.5 rounded-xl border border-[#dfeae8] bg-white text-[13px] text-[#102f2e] placeholder:text-[#9cb0ad] focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all resize-none leading-relaxed"
+                          className="w-full p-3.5 rounded-xl border border-[#dce6e4] bg-white text-[13px] text-[#102f2e] placeholder:text-[#9cb0ad] focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all resize-none leading-relaxed"
                         />
+                        <div className="flex items-center justify-between mt-1.5">
+                          <span className="text-[11px] text-[#7c9491]">
+                            Variables update automatically with your clinic profile.
+                          </span>
+                          <span className="text-[11px] font-mono tabular-nums text-[#7c9491]">
+                            {chatbotWelcome.length}/1000
+                          </span>
+                        </div>
                       </div>
 
                       <div>
-                        <label className="block text-[12px] font-semibold text-[#294c49] mb-1.5">
-                          Clinic Notes &amp; Payment Options
-                        </label>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label className="text-[12px] font-semibold text-[#234340]">
+                            Rates, Payment &amp; Clinic Notes
+                          </label>
+                          <span className="text-[11px] text-[#7c9491]">Optional</span>
+                        </div>
                         <textarea
                           value={chatbotInstructions}
-                          onChange={(e) => setChatbotInstructions(e.target.value)}
+                          onChange={(e) => {
+                            setActivePreset('custom');
+                            setChatbotInstructions(e.target.value);
+                          }}
                           rows={3}
                           maxLength={1000}
-                          placeholder="e.g. We accept Cash, GCash, and HMO cards."
-                          className="w-full p-3.5 rounded-xl border border-[#dfeae8] bg-white text-[13px] text-[#102f2e] placeholder:text-[#9cb0ad] focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all resize-none leading-relaxed"
+                          placeholder="e.g. We accept Cash, GCash, and HMO cards. Walk-ins welcome."
+                          className="w-full p-3.5 rounded-xl border border-[#dce6e4] bg-white text-[13px] text-[#102f2e] placeholder:text-[#9cb0ad] focus:outline-none focus:border-[#004E47] focus:ring-3 focus:ring-[#004E47]/10 transition-all resize-none leading-relaxed"
                         />
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* STEP 4: Channels */}
+                {/* STEP 4: Channels (Facebook Messenger Setup) */}
                 {step === 4 && (
-                  <div className="space-y-4">
+                  <div className="space-y-5">
                     <div>
-                      <h2 className="text-[19px] font-bold text-[#102f2e] tracking-tight">
-                        Connect booking channels
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6d8582] mb-1">
+                        Messenger Channel
+                      </p>
+                      <h2 className="text-[20px] font-bold text-[#102f2e] tracking-[-0.015em]">
+                        Connect your Facebook Page
                       </h2>
-                      <p className="text-[13px] text-[#708a87] mt-1">
-                        Link your Facebook Page now or skip and set it up anytime in Settings.
+                      <p className="text-[13px] text-[#637c79] mt-1">
+                        Link your clinic&apos;s Facebook Page to reply to patient inquiries and accept bookings directly inside Messenger.
                       </p>
                     </div>
 
                     {oauthError && (
-                      <div className="flex items-start gap-2.5 p-3.5 bg-red-50 border border-red-200 rounded-xl text-[12.5px] text-red-700">
-                        <WarningCircle size={18} weight="fill" className="shrink-0 text-red-500 mt-0.5" />
-                        <p>{oauthError}</p>
+                      <div className="flex items-start gap-2.5 px-3.5 py-3 bg-[#fff5f5] border border-[#f5d0d0] rounded-xl text-[12.5px] text-[#9b2c2c]">
+                        <WarningCircle size={17} weight="fill" className="shrink-0 text-[#dc2626] mt-0.5" />
+                        <p className="leading-snug">{oauthError}</p>
                       </div>
                     )}
 
-                    {oauthSuccess && (
-                      <div className="flex items-start gap-2.5 p-3.5 bg-[#f0f7f6] border border-[#c5e2dd] rounded-xl text-[12.5px] text-[#004E47]">
-                        <CheckCircle size={18} weight="fill" className="shrink-0 text-[#00B074] mt-0.5" />
-                        <p>{oauthSuccess}</p>
+                    {oauthSuccess && !fbConnected && (
+                      <div className="flex items-start gap-2.5 px-3.5 py-3 bg-[#f2f9f7] border border-[#cde4df] rounded-xl text-[12.5px] text-[#004E47]">
+                        <CheckCircle size={17} weight="fill" className="shrink-0 text-[#00B074] mt-0.5" />
+                        <p className="leading-snug">{oauthSuccess}</p>
                       </div>
                     )}
 
-                    {selectingFbPage && fbPages.length > 0 && (
-                      <div className="space-y-2.5 border border-[#dfeae8] p-4 rounded-xl bg-[#f8fbfb]">
-                        <p className="text-[12px] font-semibold text-[#102f2e]">
-                          Select Facebook Page to connect
-                        </p>
-                        <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                          {fbPages.map((page) => (
-                            <button
-                              type="button"
-                              key={page.id}
-                              onClick={() => handlePageSelect(page)}
-                              disabled={oauthLoading}
-                              className="w-full p-3 border border-[#dfeae8] bg-white rounded-xl hover:border-[#004E47] transition-colors text-left flex items-center justify-between cursor-pointer disabled:opacity-50"
-                            >
-                              <div>
-                                <p className="text-[13px] font-semibold text-[#102f2e]">{page.name}</p>
-                                <p className="text-[11px] text-[#708a87] font-mono">ID: {page.id}</p>
-                              </div>
-                              <ArrowRight size={16} className="text-[#004E47]" />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="space-y-3">
-                      {/* Facebook Messenger Card */}
-                      <div className="flex items-center justify-between gap-4 p-4 border border-[#dfeae8] rounded-xl bg-white">
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <div className="size-10 rounded-xl bg-[#f0f7f6] border border-[#dfeae8] flex items-center justify-center shrink-0">
-                            {assets.footerMessenger ? (
-                              <img src={assets.footerMessenger} alt="Messenger" className="size-5 object-contain" />
-                            ) : (
-                              <ChatCircleDots size={20} className="text-[#004E47]" />
-                            )}
+                    {/* Primary Facebook Messenger Integration Panel */}
+                    <div className="rounded-2xl border border-[#dce6e4] bg-white overflow-hidden shadow-[0_1px_3px_rgba(16,47,46,0.03)]">
+                      {/* Panel Header */}
+                      <div className="px-5 py-4 border-b border-[#edf3f2] flex items-center justify-between gap-3 bg-[#fafcfc]">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="size-10 rounded-xl bg-white border border-[#e3ebe9] shadow-[0_1px_2px_rgba(16,47,46,0.04)] flex items-center justify-center shrink-0">
+                            <MessengerGlyph size={21} />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-[13.5px] font-semibold text-[#102f2e]">
-                              Facebook Messenger AI
+                            <p className="text-[14px] font-bold text-[#102f2e] leading-tight">
+                              Facebook Messenger
                             </p>
-                            <p className="text-[12px] text-[#708a87]">
-                              Auto-reply to inquiries &amp; capture bookings 24/7.
+                            <p className="text-[12px] text-[#6d8582] mt-0.5">
+                              Official Meta Page OAuth integration
                             </p>
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={handleConnectFacebook}
-                          disabled={oauthLoading}
-                          className={`shrink-0 px-4 py-2 rounded-xl text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                        <span
+                          className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
                             fbConnected
-                              ? 'bg-[#edf8f4] text-[#008f5d] border border-[#c5ebd9]'
-                              : 'bg-[#004E47] text-white hover:bg-[#003a35]'
+                              ? 'bg-[#eef9f4] text-[#0d7a53] border-[#c9ebd9]'
+                              : selectingFbPage
+                              ? 'bg-[#f4f8f7] text-[#004E47] border-[#cfe0dd]'
+                              : 'bg-[#f6f8f8] text-[#637a77] border-[#e2eae8]'
                           }`}
                         >
-                          {oauthLoading ? 'Connecting...' : fbConnected ? 'Connected' : 'Connect'}
-                        </button>
+                          <span
+                            className={`size-1.5 rounded-full ${
+                              fbConnected
+                                ? 'bg-[#00B074]'
+                                : selectingFbPage
+                                ? 'bg-[#004E47]'
+                                : 'bg-[#9bb0ad]'
+                            }`}
+                          />
+                          {fbConnected ? 'Connected' : selectingFbPage ? 'Choose page' : 'Not linked'}
+                        </span>
                       </div>
 
-                      {/* Automated Email Reminders Status Card */}
-                      <div className="flex items-center justify-between gap-4 p-4 border border-[#e6efed] rounded-xl bg-[#f8fbfb]">
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <div className="size-10 rounded-xl bg-white border border-[#dfeae8] text-[#004E47] flex items-center justify-center shrink-0">
-                            <EnvelopeSimple size={20} weight="duotone" />
+                      {/* Panel Body — State-driven */}
+                      <div className="p-5">
+                        {selectingFbPage ? (
+                          fbPages.length > 0 ? (
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between">
+                                <p className="text-[12.5px] font-semibold text-[#102f2e]">
+                                  Choose which Page to link
+                                </p>
+                                <span className="text-[11px] text-[#768e8b] font-mono tabular-nums">
+                                  {fbPages.length} {fbPages.length === 1 ? 'page' : 'pages'} found
+                                </span>
+                              </div>
+
+                              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                                {fbPages.map((page) => {
+                                  const pageLetter = (page.name || 'P').charAt(0).toUpperCase();
+                                  return (
+                                    <button
+                                      type="button"
+                                      key={page.id}
+                                      onClick={() => handlePageSelect(page)}
+                                      disabled={oauthLoading}
+                                      className="group w-full p-3 rounded-xl border border-[#e1eae8] bg-white hover:border-[#004E47] hover:bg-[#f8fbfa] transition-all text-left flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <div className="flex items-center gap-3 min-w-0">
+                                        <div className="size-9 rounded-full bg-[#eef5f4] border border-[#d9e7e4] text-[#004E47] text-[13px] font-bold flex items-center justify-center shrink-0">
+                                          {pageLetter}
+                                        </div>
+                                        <div className="min-w-0">
+                                          <p className="text-[13.5px] font-semibold text-[#102f2e] truncate">
+                                            {page.name}
+                                          </p>
+                                          <p className="text-[11px] text-[#7a928f] font-mono truncate mt-0.5">
+                                            {page.category ? `${page.category} · ` : ''}ID {page.id}
+                                          </p>
+                                        </div>
+                                      </div>
+
+                                      <span className="shrink-0 inline-flex items-center gap-1 text-[12px] font-semibold text-[#004E47] group-hover:translate-x-0.5 transition-transform">
+                                        <span>Select</span>
+                                        <ArrowRight size={13} weight="bold" />
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="py-2 space-y-3">
+                              <p className="text-[13px] text-[#354f4c] leading-relaxed">
+                                No manageable Facebook Pages were returned for this Meta account. Make sure you have Page Admin access and try again.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={handleConnectFacebook}
+                                disabled={oauthLoading}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#d6e4e1] bg-white hover:bg-[#f4f8f7] text-[12.5px] font-semibold text-[#102f2e] transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <ArrowsClockwise size={14} weight="bold" />
+                                <span>Try another account</span>
+                              </button>
+                            </div>
+                          )
+                        ) : fbConnected ? (
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#f6fbf9] border border-[#d5ebe2]">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="size-10 rounded-full bg-[#004E47] text-white text-[14px] font-bold flex items-center justify-center shrink-0">
+                                  {(connectedPage?.name || clinicName || 'P').charAt(0).toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-[13.5px] font-bold text-[#102f2e] truncate">
+                                    {connectedPage?.name || clinicName.trim() || 'Connected Facebook Page'}
+                                  </p>
+                                  <p className="text-[11.5px] text-[#5e7a76] font-mono truncate mt-0.5">
+                                    {connectedPage?.id ? `Page ID ${connectedPage.id}` : 'Webhook active'}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={handleConnectFacebook}
+                                disabled={oauthLoading}
+                                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#d2e4de] bg-white hover:bg-[#edf6f3] text-[12px] font-semibold text-[#234340] transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <ArrowsClockwise size={13} weight="bold" />
+                                <span>Switch</span>
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px] text-[#4c6663]">
+                              <div className="flex items-center gap-2">
+                                <CheckCircle size={15} weight="fill" className="text-[#00B074] shrink-0" />
+                                <span>Messenger webhook subscribed</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <CheckCircle size={15} weight="fill" className="text-[#00B074] shrink-0" />
+                                <span>24/7 appointment replies armed</span>
+                              </div>
+                            </div>
                           </div>
+                        ) : (
+                          <div className="space-y-5">
+                            {/* Quiet 3-step connection walkthrough */}
+                            <ol className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              {[
+                                {
+                                  num: '01',
+                                  title: 'Sign in to Meta',
+                                  body: 'Authorize using your Page Admin Facebook account.',
+                                },
+                                {
+                                  num: '02',
+                                  title: 'Select your Page',
+                                  body: 'Pick the dental clinic Page you want PivoDent to manage.',
+                                },
+                                {
+                                  num: '03',
+                                  title: 'Go live instantly',
+                                  body: 'Webhook & greeting sync automatically—no manual tokens.',
+                                },
+                              ].map((item) => (
+                                <li
+                                  key={item.num}
+                                  className="p-3 rounded-xl bg-[#f9fbfb] border border-[#ebf1f0]"
+                                >
+                                  <span className="block text-[10.5px] font-mono font-semibold text-[#004E47] tracking-wider mb-1">
+                                    {item.num}
+                                  </span>
+                                  <p className="text-[12.5px] font-semibold text-[#102f2e] leading-snug">
+                                    {item.title}
+                                  </p>
+                                  <p className="text-[11.5px] text-[#6d8582] mt-1 leading-relaxed">
+                                    {item.body}
+                                  </p>
+                                </li>
+                              ))}
+                            </ol>
+
+                            {/* Primary Action + Quiet Permission Note */}
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                              <button
+                                type="button"
+                                onClick={handleConnectFacebook}
+                                disabled={oauthLoading}
+                                className="inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl bg-[#004E47] hover:bg-[#003c36] text-white text-[13px] font-semibold transition-all cursor-pointer disabled:opacity-50 shadow-[0_6px_16px_rgba(0,78,71,0.18)]"
+                              >
+                                {oauthLoading ? (
+                                  <>
+                                    <span className="size-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                    <span>Redirecting to Meta...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <FacebookMark size={16} className="text-white" />
+                                    <span>Continue with Facebook</span>
+                                  </>
+                                )}
+                              </button>
+
+                              <div className="flex items-center gap-1.5 text-[11.5px] text-[#6f8784]">
+                                <ShieldCheck size={15} weight="duotone" className="text-[#004E47] shrink-0" />
+                                <span>Messaging access only · Revoke anytime</span>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Included Booking Channels — Understated hairline strip */}
+                    <div className="pt-1">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.07em] text-[#7c9491] mb-2.5">
+                        Included automatically
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="flex items-center gap-3 px-3.5 py-3 rounded-xl border border-[#e6efed] bg-[#fafcfc]">
+                          <EnvelopeSimple size={17} weight="duotone" className="text-[#004E47] shrink-0" />
                           <div className="min-w-0">
-                            <p className="text-[13.5px] font-semibold text-[#102f2e]">
-                              Email Confirmations &amp; Reminders
+                            <p className="text-[12.5px] font-semibold text-[#102f2e] leading-tight">
+                              Email Confirmations
                             </p>
-                            <p className="text-[12px] text-[#708a87]">
-                              Automatically enabled for patient bookings.
+                            <p className="text-[11.5px] text-[#708885] truncate mt-0.5">
+                              Booking alerts &amp; reminders enabled
                             </p>
                           </div>
                         </div>
 
-                        <span className="shrink-0 inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#008f5d] bg-[#e6f7f0] border border-[#c5ebd9] px-2.5 py-1 rounded-full">
-                          <span className="size-1.5 rounded-full bg-[#00B074]" />
-                          Ready
-                        </span>
+                        <div className="flex items-center gap-3 px-3.5 py-3 rounded-xl border border-[#e6efed] bg-[#fafcfc]">
+                          <Globe size={17} weight="duotone" className="text-[#004E47] shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-[12.5px] font-semibold text-[#102f2e] leading-tight">
+                              Online Booking Portal
+                            </p>
+                            <p className="text-[11.5px] text-[#708885] truncate mt-0.5">
+                              Shareable link ready after setup
+                            </p>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -773,20 +1057,20 @@ export default function OnboardingWizard({ clinicData, onComplete }) {
           </div>
 
           {/* Right Live Preview Column */}
-          <div className="lg:w-[340px] shrink-0 bg-[#f4f8f7] border-t lg:border-t-0 lg:border-l border-[#e6efed] p-5 sm:p-6 flex flex-col justify-between gap-4 lg:overflow-y-auto">
+          <div className="lg:w-[356px] shrink-0 bg-[#f5f8f7] border-t lg:border-t-0 lg:border-l border-[#e6efed] p-5 sm:p-6 flex flex-col justify-between gap-4 lg:overflow-y-auto">
             <div>
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#708a87]">
-                  {step <= 2 ? 'Live Clinic Card' : 'Messenger Preview'}
+              <div className="flex items-center justify-between mb-3.5">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6d8582]">
+                  {step <= 2 ? 'Clinic Profile Preview' : 'Patient View · Messenger'}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#008f5d]">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#5c7572]">
                   <span className="size-1.5 rounded-full bg-[#00B074]" />
                   Live
                 </span>
               </div>
 
               {step <= 2 ? (
-                <div className="bg-white border border-[#dfeae8] rounded-xl p-4 space-y-3.5 shadow-[0_2px_10px_rgba(16,47,46,0.04)]">
+                <div className="bg-white border border-[#e0eae8] rounded-2xl p-4 space-y-3.5 shadow-[0_2px_10px_rgba(16,47,46,0.03)]">
                   <div className="flex items-center gap-3 pb-3 border-b border-[#edf3f2]">
                     <div className="size-10 rounded-xl bg-[#004E47] text-white font-bold text-[15px] flex items-center justify-center shrink-0">
                       {clinicInitial}
@@ -795,7 +1079,7 @@ export default function OnboardingWizard({ clinicData, onComplete }) {
                       <p className="text-[13.5px] font-bold text-[#102f2e] truncate">
                         {clinicName.trim() || 'Your Dental Clinic'}
                       </p>
-                      <p className="text-[11px] text-[#708a87] truncate">
+                      <p className="text-[11.5px] text-[#708a87] truncate">
                         {clinicHours.trim() || 'Operating hours not set'}
                       </p>
                     </div>
@@ -815,16 +1099,16 @@ export default function OnboardingWizard({ clinicData, onComplete }) {
                   <div className="pt-3 border-t border-[#edf3f2]">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[11px] font-semibold text-[#708a87]">Selected Services</span>
-                      <span className="text-[11px] font-bold text-[#004E47] bg-[#f0f7f6] px-2 py-0.5 rounded-md">
+                      <span className="text-[11px] font-bold text-[#004E47] bg-[#f0f7f6] px-2 py-0.5 rounded-md font-mono tabular-nums">
                         {selectedTreatmentsList.length}
                       </span>
                     </div>
                     {selectedTreatmentsList.length > 0 ? (
-                      <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
                         {selectedTreatmentsList.map((item) => (
-                          <div key={item.id} className="flex items-center justify-between text-[11.5px]">
+                          <div key={item.id} className="flex items-center justify-between text-[12px]">
                             <span className="text-[#294c49] truncate pr-2">{item.name}</span>
-                            <span className="font-semibold text-[#102f2e] shrink-0">
+                            <span className="font-semibold text-[#102f2e] shrink-0 font-mono tabular-nums text-[11.5px]">
                               ₱{item.price.toLocaleString()}
                             </span>
                           </div>
@@ -836,57 +1120,108 @@ export default function OnboardingWizard({ clinicData, onComplete }) {
                   </div>
                 </div>
               ) : (
-                <div className="bg-white border border-[#dfeae8] rounded-xl overflow-hidden shadow-[0_2px_10px_rgba(16,47,46,0.04)] flex flex-col">
-                  <div className="px-3.5 py-2.5 border-b border-[#edf3f2] flex items-center gap-2.5 bg-[#fbfdfd]">
-                    <div className="size-8 rounded-lg bg-[#004E47] text-white font-bold text-[12px] flex items-center justify-center shrink-0">
-                      {clinicInitial}
+                /* Realistic, restrained Messenger conversation frame */
+                <div className="bg-white border border-[#dce6e4] rounded-[22px] overflow-hidden shadow-[0_8px_24px_rgba(16,47,46,0.06)] flex flex-col">
+                  {/* Messenger Top Chrome */}
+                  <div className="px-3.5 py-2.5 border-b border-[#edf2f1] flex items-center gap-2 bg-white">
+                    <CaretLeft size={16} weight="bold" className="text-[#004E47] shrink-0 -ml-1" />
+                    <div className="relative shrink-0">
+                      <div className="size-8 rounded-full bg-[#004E47] text-white font-bold text-[12px] flex items-center justify-center">
+                        {(connectedPage?.name || clinicName.trim() || 'P').charAt(0).toUpperCase()}
+                      </div>
+                      <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-[#00B074] ring-2 ring-white" />
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-bold text-[#102f2e] truncate">
-                        {clinicName.trim() || 'Your Dental Clinic'}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[12.5px] font-bold text-[#102f2e] truncate leading-tight">
+                        {connectedPage?.name || clinicName.trim() || 'Your Dental Clinic'}
                       </p>
-                      <p className="text-[10.5px] text-[#00B074] font-medium">
-                        Automated assistant
+                      <p className="text-[10.5px] text-[#6d8582] leading-tight mt-0.5">
+                        Typically replies instantly
                       </p>
+                    </div>
+                    <MessengerGlyph size={16} className="opacity-85" />
+                  </div>
+
+                  {/* Conversation Thread */}
+                  <div className="px-3.5 py-4 space-y-2.5 bg-[#fcfdfd] min-h-[285px] flex flex-col">
+                    {/* Authentic Messenger Page Intro Header */}
+                    <div className="text-center pb-2 mb-auto">
+                      <div className="size-10 rounded-full bg-[#eef5f4] border border-[#dce8e6] text-[#004E47] font-bold text-[14px] flex items-center justify-center mx-auto mb-1.5">
+                        {(connectedPage?.name || clinicName.trim() || 'P').charAt(0).toUpperCase()}
+                      </div>
+                      <p className="text-[12px] font-bold text-[#102f2e] truncate px-2">
+                        {connectedPage?.name || clinicName.trim() || 'Your Dental Clinic'}
+                      </p>
+                      <p className="text-[10.5px] text-[#7c9491] mt-0.5 truncate px-2">
+                        Dental Clinic · {clinicHours.trim() || 'Open daily'}
+                      </p>
+                    </div>
+
+                    <p className="text-center text-[10px] font-medium text-[#95aaa7]">
+                      Today · 9:41 AM
+                    </p>
+
+                    {/* Patient Tap */}
+                    <div className="self-end bg-[#004E47] text-white rounded-[18px] rounded-br-[5px] px-3 py-1.5 text-[11.5px] max-w-[80%] leading-snug">
+                      Get Started
+                    </div>
+
+                    {/* Clinic Auto-Reply Welcome */}
+                    <div className="flex items-end gap-1.5 max-w-[94%]">
+                      <div className="size-5 rounded-full bg-[#004E47] text-white text-[9px] font-bold flex items-center justify-center shrink-0 mb-0.5">
+                        {(connectedPage?.name || clinicName.trim() || 'P').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="bg-[#eff4f3] text-[#102f2e] rounded-[18px] rounded-bl-[5px] px-3 py-2 text-[11.5px] whitespace-pre-wrap leading-relaxed">
+                          {parsePreview(chatbotWelcome)}
+                        </div>
+                        {chatbotInstructions.trim() && (
+                          <div className="bg-[#eff4f3] text-[#274441] rounded-[18px] rounded-tl-[5px] px-3 py-2 text-[11.5px] whitespace-pre-wrap leading-relaxed">
+                            {parsePreview(chatbotInstructions)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Messenger Quick-Reply Chips */}
+                    <div className="flex flex-wrap gap-1.5 pt-1 pl-6">
+                      {['Book Appointment', 'Services & Rates', 'Clinic Hours'].map((chip) => (
+                        <span
+                          key={chip}
+                          className="px-2.5 py-1 rounded-full border border-[#004E47]/30 bg-white text-[#004E47] text-[10.5px] font-semibold"
+                        >
+                          {chip}
+                        </span>
+                      ))}
                     </div>
                   </div>
 
-                  <div className="p-3.5 space-y-2.5 bg-[#f8fbfb] min-h-[230px] flex flex-col justify-end">
-                    <div className="self-end bg-[#004E47] text-white rounded-2xl rounded-tr-xs px-3 py-1.5 text-[11.5px] max-w-[82%]">
-                      Get started
+                  {/* Subtle Messenger Composer Bar */}
+                  <div className="px-3 py-2 border-t border-[#edf2f1] bg-white flex items-center gap-2">
+                    <div className="flex-1 h-7 rounded-full bg-[#f3f6f6] px-3 flex items-center text-[11px] text-[#95aaa7]">
+                      Aa
                     </div>
-
-                    <div className="self-start bg-white border border-[#dfeae8] text-[#102f2e] rounded-2xl rounded-tl-xs px-3 py-2 text-[11.5px] max-w-[92%] whitespace-pre-wrap leading-relaxed">
-                      {parsePreview(chatbotWelcome)}
-                    </div>
-
-                    {chatbotInstructions.trim() && (
-                      <div className="self-start bg-white border border-[#dfeae8] border-l-2 border-l-[#00B074] text-[#294c49] rounded-xl px-3 py-2 text-[11px] max-w-[92%] whitespace-pre-wrap leading-relaxed">
-                        <span className="block text-[9.5px] font-bold uppercase tracking-wider text-[#004E47] mb-0.5">
-                          Clinic Note
-                        </span>
-                        {parsePreview(chatbotInstructions)}
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-2 gap-1.5 pt-1">
-                      <div className="py-1.5 px-2 border border-[#004E47]/25 bg-[#f0f7f6] text-[#004E47] text-[11px] font-semibold rounded-lg text-center">
-                        Book Now
-                      </div>
-                      <div className="py-1.5 px-2 border border-[#dfeae8] bg-white text-[#4a5c59] text-[11px] font-semibold rounded-lg text-center">
-                        Clinic Info
-                      </div>
-                    </div>
+                    <span className="text-[11px] font-semibold text-[#004E47]/50 pr-0.5">
+                      Send
+                    </span>
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="p-3 rounded-xl bg-white border border-[#dfeae8] flex items-center gap-2.5">
-              <Sparkle size={16} weight="duotone" className="text-[#004E47] shrink-0" />
-              <p className="text-[11.5px] text-[#5c7572] leading-snug">
-                You can update any of these anytime under <strong>Clinic Settings</strong>.
-              </p>
+            {/* Quiet Contextual Footnote */}
+            <div className="pt-3 border-t border-[#e3ecea] flex items-center justify-between gap-2 text-[11.5px] text-[#6d8582]">
+              {step === 4 ? (
+                <>
+                  <span>
+                    {fbConnected
+                      ? 'Page linked and ready for patients.'
+                      : 'Optional now — connect anytime in Settings.'}
+                  </span>
+                </>
+              ) : (
+                <span>Editable anytime under Clinic Settings.</span>
+              )}
             </div>
           </div>
         </div>

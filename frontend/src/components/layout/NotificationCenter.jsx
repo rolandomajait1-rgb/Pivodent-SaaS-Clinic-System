@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
-import { updateAppointmentStatus } from '../../api';
+import { getNotifications, updateAppointmentStatus } from '../../api';
 
 // Format time to match Figma design (e.g. "9:18 AM", "Yesterday", or "Oct 6")
 function formatTimeDisplay(dateString) {
@@ -133,17 +133,53 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
   } = useNotifications();
 
   const [loadingId, setLoadingId] = useState(null);
-  const [filterMode, setFilterMode] = useState('all'); // 'all', 'history'
+  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'history'
+  const [historyItems, setHistoryItems] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const dropdownRef = useRef(null);
   const refreshTimersRef = useRef([]);
+  const historyAbortRef = useRef(null);
 
   useEffect(() => {
     const timers = refreshTimersRef.current;
     return () => {
       timers.forEach((id) => clearTimeout(id));
       timers.length = 0;
+      historyAbortRef.current?.abort();
     };
   }, []);
+
+  const loadNotificationHistory = useCallback(async () => {
+    historyAbortRef.current?.abort();
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+
+    setLoadingHistory(true);
+    setHistoryError('');
+    try {
+      const data = await getNotifications({ signal: controller.signal, history: true });
+      if (controller.signal.aborted) return;
+      setHistoryItems(Array.isArray(data?.notifications) ? data.notifications : []);
+    } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
+      setHistoryError('Could not load notification history. Please try again.');
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoadingHistory(false);
+      }
+    }
+  }, []);
+
+  const handleToggleHistory = () => {
+    if (filterMode === 'history') {
+      historyAbortRef.current?.abort();
+      setFilterMode('all');
+      return;
+    }
+    setFilterMode('history');
+    loadNotificationHistory();
+  };
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -176,8 +212,15 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
       }
       return;
     }
+    if (!n.read) {
+      markAsRead(n.id);
+      if (filterMode === 'history') {
+        setHistoryItems((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+      }
+    }
     if (n.actionTab) {
       setActiveTab(n.actionTab);
+      onClose();
     }
   };
 
@@ -193,12 +236,14 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         await new Promise((resolve) => setTimeout(resolve, 600));
         showToast('Appointment approved successfully!', 'success');
       }
-      updateNotification(n.id, {
+      const patch = {
         read: true,
         type: 'appointment_approved',
         title: 'Appointment Confirmed',
         description: String(n?.description ?? '').replace('requested', 'confirmed for') + ' (Approved)',
-      });
+      };
+      updateNotification(n.id, patch);
+      setHistoryItems((prev) => prev.map((item) => (item.id === n.id ? { ...item, ...patch } : item)));
       if (refreshNotifications) {
         const timerId = setTimeout(refreshNotifications, 800);
         refreshTimersRef.current.push(timerId);
@@ -221,12 +266,14 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         await new Promise((resolve) => setTimeout(resolve, 600));
         showToast('Appointment declined/cancelled.', 'info');
       }
-      updateNotification(n.id, {
+      const patch = {
         read: true,
         type: 'appointment_cancelled',
         title: 'Appointment Declined',
         description: String(n?.description ?? '').replace('requested', 'declined for') + ' (Cancelled)',
-      });
+      };
+      updateNotification(n.id, patch);
+      setHistoryItems((prev) => prev.map((item) => (item.id === n.id ? { ...item, ...patch } : item)));
       if (refreshNotifications) {
         const timerId = setTimeout(refreshNotifications, 800);
         refreshTimersRef.current.push(timerId);
@@ -240,7 +287,7 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
 
   const displayedNotifications =
     filterMode === 'history'
-      ? notifications
+      ? historyItems
       : notifications.slice(0, 8);
 
   return (
@@ -254,7 +301,7 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         paddingBottom: 15,
       }}
     >
-      {/* â”€â”€â”€ Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* Header */}
       <div
         className="flex items-center justify-between"
         style={{
@@ -264,7 +311,7 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
           paddingBottom: 10,
         }}
       >
-        {/* Title + Unread Count Badge */}
+        {/* Title + Unread/History Count Badge */}
         <div className="flex items-center gap-2.5">
           <span
             style={{
@@ -275,53 +322,64 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
               lineHeight: '20px',
             }}
           >
-            Notification
+            {filterMode === 'history' ? 'Notification History' : 'Notification'}
           </span>
 
-          {unreadCount > 0 && (
-            <div
-              style={{
-                width: 16,
-                height: 16,
-                background: '#E05252',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <span
+          {filterMode === 'history' ? (
+            !loadingHistory && (
+              <span className="px-2 py-0.5 rounded-full bg-[#EDF7F5] text-[#0E3F39] text-[11px] font-semibold">
+                {historyItems.length}
+              </span>
+            )
+          ) : (
+            unreadCount > 0 && (
+              <div
                 style={{
-                  color: 'white',
-                  fontSize: 12,
-                  fontFamily: "'Work Sans', sans-serif",
-                  fontWeight: '700',
-                  lineHeight: '16px',
-                  wordWrap: 'break-word',
+                  minWidth: 18,
+                  height: 18,
+                  paddingLeft: 4,
+                  paddingRight: 4,
+                  background: '#E05252',
+                  borderRadius: 999,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
-                {unreadCount > 9 ? '9+' : unreadCount}
-              </span>
-            </div>
+                <span
+                  style={{
+                    color: 'white',
+                    fontSize: 11,
+                    fontFamily: "'Work Sans', sans-serif",
+                    fontWeight: '700',
+                    lineHeight: '14px',
+                  }}
+                >
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              </div>
+            )
           )}
         </div>
 
         {/* Actions on right: Mark all read + Close button */}
         <div className="flex items-center gap-2">
-          <button
-            onClick={markAllAsRead}
-            disabled={unreadCount === 0}
-            className="px-2.5 py-1 rounded-[10px] transition-colors cursor-pointer disabled:opacity-40 hover:bg-[#1A8A7A]/10"
-            style={{
-              color: '#1A8A7A',
-              fontSize: 12,
-              fontFamily: "'Work Sans', sans-serif",
-              fontWeight: '500',
-              lineHeight: '16px',
-            }}
-          >
-            Mark all read
-          </button>
+          {filterMode === 'all' && (
+            <button
+              onClick={markAllAsRead}
+              disabled={unreadCount === 0}
+              className="px-2.5 py-1 rounded-[10px] transition-colors cursor-pointer disabled:opacity-40 hover:bg-[#1A8A7A]/10"
+              style={{
+                color: '#1A8A7A',
+                fontSize: 12,
+                fontFamily: "'Work Sans', sans-serif",
+                fontWeight: '500',
+                lineHeight: '16px',
+              }}
+            >
+              Mark all read
+            </button>
+          )}
 
           {/* Close button */}
           <button
@@ -336,16 +394,38 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         </div>
       </div>
 
-      {/* â”€â”€â”€ Notification List â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* Notification List */}
       <div className="flex flex-col flex-1 max-h-[460px] overflow-y-auto">
-        {displayedNotifications.length === 0 ? (
+        {filterMode === 'history' && loadingHistory ? (
+          <div className="py-12 px-6 text-center text-[#99A1AF] flex flex-col items-center justify-center gap-2.5">
+            <span className="size-5 border-2 border-[#1A8A7A]/25 border-t-[#1A8A7A] rounded-full animate-spin" />
+            <p className="text-xs font-medium text-[#5c7572]">Loading notification history...</p>
+          </div>
+        ) : filterMode === 'history' && historyError ? (
+          <div className="py-10 px-6 text-center flex flex-col items-center justify-center gap-2">
+            <p className="text-xs font-semibold text-[#1E2939]">{historyError}</p>
+            <button
+              type="button"
+              onClick={loadNotificationHistory}
+              className="px-3 py-1.5 rounded-lg bg-[#EDF7F5] text-[#0E3F39] text-xs font-semibold hover:bg-[#dff1ee] transition-colors cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : displayedNotifications.length === 0 ? (
           <div className="py-12 px-6 text-center text-[#99A1AF] flex flex-col items-center justify-center">
             <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#D1D5DB" strokeWidth="1.5" className="mb-2">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
               <path d="M13.73 21a2 2 0 0 1-3.46 0" />
             </svg>
-            <p className="text-xs font-semibold text-[#1E2939]">All caught up!</p>
-            <p className="text-[11px] text-[#99A1AF] mt-0.5">No notifications to display.</p>
+            <p className="text-xs font-semibold text-[#1E2939]">
+              {filterMode === 'history' ? 'No past notifications yet' : 'All caught up!'}
+            </p>
+            <p className="text-[11px] text-[#99A1AF] mt-0.5">
+              {filterMode === 'history'
+                ? 'Past bookings, cancellations, and sent reminders will appear here.'
+                : 'No recent notifications to display.'}
+            </p>
           </div>
         ) : (
           displayedNotifications.map((notif) => {
@@ -418,7 +498,7 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
                     <div
                       style={{
                         paddingTop: 2,
-                        color: '#99A1AF',
+                        color: '#6B7280',
                         fontSize: 12,
                         fontFamily: "'Work Sans', sans-serif",
                         fontWeight: '400',
@@ -455,7 +535,7 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
                     style={{
                       paddingTop: 6,
                       color: '#99A1AF',
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontFamily: "'Work Sans', sans-serif",
                       fontWeight: '400',
                       lineHeight: '16px',
@@ -471,7 +551,7 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         )}
       </div>
 
-      {/* â”€â”€â”€ Footer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* Footer */}
       <div
         className="w-full flex items-center justify-center shrink-0"
         style={{
@@ -483,10 +563,11 @@ export default function NotificationCenter({ isOpen, onClose, setActiveTab }) {
         }}
       >
         <button
-          onClick={() => setFilterMode((prev) => (prev === 'all' ? 'history' : 'all'))}
+          type="button"
+          onClick={handleToggleHistory}
           className="text-center transition-colors cursor-pointer hover:text-[#1A8A7A]"
           style={{
-            color: '#9CA3AF',
+            color: filterMode === 'history' ? '#1A8A7A' : '#6B7280',
             fontSize: 12,
             fontFamily: "'Work Sans', sans-serif",
             fontWeight: '500',

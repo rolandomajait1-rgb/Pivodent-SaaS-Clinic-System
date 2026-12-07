@@ -2346,11 +2346,13 @@ class ChatbotService
      */
     protected function searchAndShowServicePrice(ChatSession $session, string $searchTerm, FbPageIntegration $integration): void
     {
+        $pattern = '%' . mb_strtolower(trim($searchTerm)) . '%';
+
         $services = DentalService::where('clinic_id', $session->clinic_id)
-            ->where(function ($query) use ($searchTerm) {
-                $query->where('service_name', 'LIKE', "%{$searchTerm}%")
-                      ->orWhere('description', 'LIKE', "%{$searchTerm}%")
-                      ->orWhere('category', 'LIKE', "%{$searchTerm}%");
+            ->where(function ($query) use ($pattern) {
+                $query->whereRaw("LOWER(COALESCE(service_name, '')) LIKE ?", [$pattern])
+                      ->orWhereRaw("LOWER(COALESCE(description, '')) LIKE ?", [$pattern])
+                      ->orWhereRaw("LOWER(COALESCE(category, '')) LIKE ?", [$pattern]);
             })
             ->active()
             ->orderBy('price')

@@ -144,8 +144,9 @@ export async function deleteStaff(id) {
   return parseApiResponse(res, 'Failed to delete staff member.');
 }
 
-export async function getNotifications({ signal } = {}) {
-  const res = await apiFetch(`${BASE_URL}/notifications`, {
+export async function getNotifications({ signal, history = false } = {}) {
+  const query = history ? '?history=1' : '';
+  const res = await apiFetch(`${BASE_URL}/notifications${query}`, {
     headers: getHeaders(),
     signal,
   });
