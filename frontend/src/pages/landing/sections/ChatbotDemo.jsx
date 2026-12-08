@@ -12,7 +12,7 @@ export default function ChatbotDemo() {
   ]);
   const [isTyping, setIsTyping] = useState(false);
   const [activeChip, setActiveChip] = useState(null);
-  const chatEndRef = useRef(null);
+  const chatBodyRef = useRef(null);
 
   const containerRef = useRef(null);
   const cardRef = useRef(null);
@@ -26,9 +26,15 @@ export default function ChatbotDemo() {
     };
   }, []);
 
-  /* Auto-scroll chat simulator */
+  /* Auto-scroll inside the phone mockup only (never scroll the page window) */
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (chatMessages.length <= 1 && !isTyping) return;
+    const container = chatBodyRef.current;
+    if (!container) return;
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior: 'smooth',
+    });
   }, [chatMessages, isTyping]);
 
   /* Parallax 3D Card Tilt */
@@ -380,7 +386,10 @@ export default function ChatbotDemo() {
               </div>
 
               {/* Messages Body */}
-              <div className="flex-1 px-4 py-5 space-y-4 overflow-y-auto bg-[#f8faf9] flex flex-col justify-start">
+              <div
+                ref={chatBodyRef}
+                className="flex-1 px-4 py-5 space-y-4 overflow-y-auto bg-[#f8faf9] flex flex-col justify-start"
+              >
                 <AnimatePresence>
                   {chatMessages.map((m, i) => (
                     <motion.div
@@ -425,7 +434,6 @@ export default function ChatbotDemo() {
                     </div>
                   </motion.div>
                 )}
-                <div ref={chatEndRef} />
               </div>
 
               {/* Quick reply chips */}

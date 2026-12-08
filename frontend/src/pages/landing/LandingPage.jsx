@@ -16,6 +16,12 @@ import CTABanner from './sections/CTABanner';
 import Footer from './sections/Footer';
 
 export default function LandingPage(props) {
+  useEffect(() => {
+    if (!window.location.hash) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, []);
+
   /* Mouse glow with momentum dampening lag — pauses rAF when idle */
   useEffect(() => {
     const glow = document.getElementById('mouseGlow');
