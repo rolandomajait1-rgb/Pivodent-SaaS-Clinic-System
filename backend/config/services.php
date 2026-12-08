@@ -57,7 +57,17 @@ return [
     ],
 
     'google' => [
-        'client_id' => env('GOOGLE_CLIENT_ID'),
+        'client_id' => (static function () {
+            $configured = trim((string) env('GOOGLE_CLIENT_ID', ''));
+            $legacy = '587448436248-uqhrje8g096lj7qaq9qo6ct995vvog4b.apps.googleusercontent.com';
+            $default = '1094329747088-mk0nl6jnf893vm2k95ou65u4rkac36mn.apps.googleusercontent.com';
+
+            if ($configured !== '' && $configured !== $legacy) {
+                return $configured;
+            }
+
+            return env('APP_ENV') === 'production' ? $default : $configured;
+        })(),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
         'redirect_uri' => env('GOOGLE_REDIRECT_URI', 'http://localhost:5173/'),
         'service_account_json' => env('GOOGLE_SERVICE_ACCOUNT_JSON'),

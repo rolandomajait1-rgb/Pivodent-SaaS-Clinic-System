@@ -88,7 +88,10 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
       return false;
     }
 
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '587448436248-uqhrje8g096lj7qaq9qo6ct995vvog4b.apps.googleusercontent.com';
+    const legacyClientId = '587448436248-uqhrje8g096lj7qaq9qo6ct995vvog4b.apps.googleusercontent.com';
+    const defaultClientId = '1094329747088-mk0nl6jnf893vm2k95ou65u4rkac36mn.apps.googleusercontent.com';
+    const envClientId = String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+    const clientId = envClientId && envClientId !== legacyClientId ? envClientId : defaultClientId;
     window.google.accounts.id.initialize({
       client_id: clientId,
       callback: handleGoogleLoginResponse,

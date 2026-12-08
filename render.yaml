@@ -77,7 +77,7 @@ services:
       - key: BREVO_API_KEY
         sync: false
       - key: GOOGLE_CLIENT_ID
-        value: 587448436248-uqhrje8g096lj7qaq9qo6ct995vvog4b.apps.googleusercontent.com
+        value: 1094329747088-mk0nl6jnf893vm2k95ou65u4rkac36mn.apps.googleusercontent.com
       - key: GOOGLE_CLIENT_SECRET
         sync: false
       - key: GOOGLE_REDIRECT_URI
