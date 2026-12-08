@@ -234,9 +234,10 @@ export default function ProfilePage({ user, clinic, onUserUpdate, onClinicUpdate
       }
       setIsEditing(false);
       if (res.email_verification_pending) {
+        const emailFailed = res.email_verification_sent === false;
         showToast(
           res.message || `Verification link sent to ${res.pending_email}. Please check your inbox to complete the email change.`,
-          'info'
+          emailFailed ? 'warning' : 'info'
         );
       } else {
         showToast(res.message || 'Profile updated successfully.', 'success');

@@ -23,7 +23,9 @@ class AuthController extends Controller
         ]);
 
         $normalizedEmail = strtolower(trim($request->email));
-        $staff = ClinicStaff::whereRaw('LOWER(email) = ?', [$normalizedEmail])->first();
+        $staff = ClinicStaff::withoutGlobalScopes()
+            ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+            ->first();
 
         if (!$staff || !Hash::check($request->password, $staff->password)) {
             return response()->json([
@@ -201,12 +203,14 @@ class AuthController extends Controller
         ];
 
         $emailVerificationPending = false;
+        $verificationEmailSent = true;
         if ($emailChanged) {
             $verificationToken = Str::random(64);
             $staffUpdate['pending_email'] = $normalizedEmail;
             $staffUpdate['verification_token'] = hash('sha256', $verificationToken);
             $staffUpdate['verification_token_expires_at'] = now()->addHours(24);
             $emailVerificationPending = true;
+            $verificationEmailSent = false;
 
             try {
                 $mailService = resolve(\App\Services\MailService::class);
@@ -217,7 +221,7 @@ class AuthController extends Controller
                 $escapedNewEmail = e($normalizedEmail);
                 $clinicForEmail = Clinic::find($staff->clinic_id);
                 $clinicLabel = $clinicForEmail?->clinic_name ?: 'Pivodent';
-                $mailService->sendEmail($normalizedEmail, $subject, '', $clinicLabel, $clinicForEmail, [
+                $verificationEmailSent = $mailService->sendEmail($normalizedEmail, $subject, '', $clinicLabel, $clinicForEmail, [
                     'badge_text' => 'EMAIL VERIFICATION',
                     'headline' => 'Confirm your<br />new email.',
                     'greeting' => "Hello {$escapedName},",
@@ -234,7 +238,7 @@ class AuthController extends Controller
                     'fallback_label' => 'click here to confirm your new email.',
                     'footer_question' => 'Didn’t request this change?',
                 ]);
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::error('Failed to send pending email verification: ' . $e->getMessage());
             }
         }
@@ -278,9 +282,12 @@ class AuthController extends Controller
         return response()->json([
             'success' => true,
             'email_verification_pending' => $emailVerificationPending,
+            'email_verification_sent' => $verificationEmailSent,
             'pending_email' => $staff->pending_email,
             'message' => $emailVerificationPending
-                ? 'Profile updated. Please check your new email inbox to verify and complete the email change.'
+                ? ($verificationEmailSent
+                    ? 'Profile updated. Please check your new email inbox to verify and complete the email change.'
+                    : 'Profile updated, but we could not send the confirmation email to your new address. Please try again later.')
                 : 'Profile updated successfully.',
             'user' => [
                 'id' => $staff->id,
@@ -393,11 +400,15 @@ class AuthController extends Controller
 
         $normalizedEmail = strtolower(trim($request->email));
         $emailTaken = ClinicStaff::withoutGlobalScopes()
+            ->withTrashed()
             ->where(function ($q) use ($normalizedEmail) {
                 $q->whereRaw('LOWER(email) = ?', [$normalizedEmail])
                     ->orWhereRaw('LOWER(pending_email) = ?', [$normalizedEmail]);
             })
-            ->exists();
+            ->exists()
+            || Clinic::withTrashed()
+                ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+                ->exists();
 
         if ($emailTaken) {
             return response()->json([
@@ -411,10 +422,16 @@ class AuthController extends Controller
         try {
             DB::beginTransaction();
 
-            // Create tenant first
+            // Create tenant first with a collision-safe subdomain
+            $baseSlug = Str::slug($request->clinic_name) ?: 'clinic';
+            $subdomain = $baseSlug . '-' . Str::lower(Str::random(4));
+            while (Tenant::withTrashed()->where('subdomain', $subdomain)->exists()) {
+                $subdomain = $baseSlug . '-' . Str::lower(Str::random(6));
+            }
+
             $tenant = Tenant::create([
                 'tenant_name' => $request->clinic_name,
-                'subdomain' => Str::slug($request->clinic_name) . '-' . Str::random(4),
+                'subdomain' => $subdomain,
                 'status' => 'active',
             ]);
 
@@ -530,11 +547,24 @@ class AuthController extends Controller
             }
 
             if (!$verificationEmailSent) {
+                // Roll back the uncommitted-equivalent registration artifacts so the user can retry without "email already taken"
+                try {
+                    DB::transaction(function () use ($clinic, $tenant, $staff) {
+                        DentalService::where('clinic_id', $clinic->id)->delete();
+                        Subscription::where('clinic_id', $clinic->id)->delete();
+                        $staff->forceDelete();
+                        $clinic->forceDelete();
+                        $tenant->forceDelete();
+                    });
+                } catch (\Throwable $cleanupException) {
+                    Log::error('Failed to clean up registration after verification email failure: ' . $cleanupException->getMessage());
+                }
+
                 return response()->json([
-                    'requires_verification' => true,
+                    'requires_verification' => false,
                     'verification_email_sent' => false,
                     'email' => $staff->email,
-                    'message' => 'Your clinic account was created, but we could not send its verification email. Try signing in and requesting a new link, or contact support.',
+                    'message' => 'We could not send your verification email right now, so your registration was not completed. Please try again shortly or contact support.',
                 ], 503);
             }
 
@@ -565,7 +595,9 @@ class AuthController extends Controller
         ]);
 
         $hashedToken = hash('sha256', $request->token);
-        $staff = ClinicStaff::where('verification_token', $hashedToken)->first();
+        $staff = ClinicStaff::withoutGlobalScopes()
+            ->where('verification_token', $hashedToken)
+            ->first();
 
         if (!$staff) {
             return response()->json([
@@ -595,7 +627,9 @@ class AuthController extends Controller
 
         if (!empty($staff->pending_email)) {
             $pendingEmail = strtolower(trim($staff->pending_email));
-            $conflict = ClinicStaff::whereRaw('LOWER(email) = ?', [$pendingEmail])
+            $conflict = ClinicStaff::withoutGlobalScopes()
+                ->withTrashed()
+                ->whereRaw('LOWER(email) = ?', [$pendingEmail])
                 ->where('id', '!=', $staff->id)
                 ->exists();
 
@@ -619,7 +653,7 @@ class AuthController extends Controller
         $staff->update($updatePayload);
         $staff->refresh();
 
-        $clinic = Clinic::with('fbPageIntegration')->find($staff->clinic_id);
+        $clinic = Clinic::with(['fbPageIntegration', 'subscription.plan'])->find($staff->clinic_id);
 
         // Delete old tokens and generate new session token
         $staff->tokens()->delete();
@@ -656,8 +690,11 @@ class AuthController extends Controller
         ]);
 
         $normalizedEmail = strtolower(trim($request->email));
-        $staff = ClinicStaff::whereRaw('LOWER(email) = ?', [$normalizedEmail])
-            ->orWhereRaw('LOWER(pending_email) = ?', [$normalizedEmail])
+        $staff = ClinicStaff::withoutGlobalScopes()
+            ->where(function ($query) use ($normalizedEmail) {
+                $query->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+                    ->orWhereRaw('LOWER(pending_email) = ?', [$normalizedEmail]);
+            })
             ->first();
 
         $isPendingEmailChange = $staff && !empty($staff->pending_email)
@@ -712,11 +749,17 @@ class AuthController extends Controller
                     'staff_id' => $staff->id,
                     'pending_email_change' => $isPendingEmailChange,
                 ]);
+
+                return response()->json([
+                    'verification_email_sent' => false,
+                    'message' => 'We could not send your verification email right now. Please try again later or contact support.',
+                ], 503);
             }
         }
 
         return response()->json([
-            'message' => 'If an unverified account exists with that email address, we will send a fresh verification email. Check your inbox and spam folder.'
+            'verification_email_sent' => true,
+            'message' => 'If an unverified account exists with that email address, we have sent a fresh verification email. Check your inbox and spam folder.'
         ]);
     }
 
@@ -780,9 +823,9 @@ class AuthController extends Controller
             ], 400);
         }
 
-        // Case-insensitive lookup for active staff
-        $staff = ClinicStaff::whereRaw('LOWER(email) = ?', [strtolower(trim($email))])
-            ->where('is_active', true)
+        // Case-insensitive lookup for staff (allows unverified newly-registered owners to activate via Google)
+        $staff = ClinicStaff::withoutGlobalScopes()
+            ->whereRaw('LOWER(email) = ?', [strtolower(trim($email))])
             ->first();
 
         if (!$staff) {
@@ -792,9 +835,18 @@ class AuthController extends Controller
             ], 401);
         }
 
-        // Automatically mark email as verified since Google has verified it
-        if (!$staff->email_verified_at) {
-            $staff->email_verified_at = now();
+        if (!$staff->is_active && $staff->email_verified_at) {
+            return response()->json([
+                'message' => 'Your account is deactivated. Please contact support.'
+            ], 403);
+        }
+
+        // Automatically mark email as verified and activate since Google has verified it
+        if (!$staff->email_verified_at || !$staff->is_active) {
+            $staff->email_verified_at = $staff->email_verified_at ?: now();
+            $staff->is_active = true;
+            $staff->verification_token = null;
+            $staff->verification_token_expires_at = null;
             $staff->save();
         }
 

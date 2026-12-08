@@ -56,3 +56,5 @@ docs/
 .env.development
 !.env.example
 
+
+.vercel

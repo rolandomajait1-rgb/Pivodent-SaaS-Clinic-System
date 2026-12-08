@@ -32,9 +32,9 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->ip());
         });
 
-        // Strict rate limit para sa login & password reset laban sa brute-force (5 attempts per minute)
+        // Strict rate limit para sa login & password reset laban sa brute-force (5 attempts per minute per endpoint)
         RateLimiter::for('auth-strict', function (Request $request) {
-            return Limit::perMinute(5)->by($request->ip());
+            return Limit::perMinute(5)->by($request->ip() . '|' . $request->path());
         });
 
         // Anti-DoS rate limit para sa public booking at cancellation (20 requests per minute)

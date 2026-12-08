@@ -24,15 +24,19 @@ RUN apt-get update && apt-get install -y \
         gd \
         intl \
         zip \
+        opcache \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Enable Apache mod_rewrite and set DocumentRoot to Laravel's public/ directory
-RUN a2enmod rewrite
+# Enable PHP OPcache for production speed (immutable container image)
+RUN printf 'opcache.enable=1\nopcache.enable_cli=0\nopcache.memory_consumption=128\nopcache.interned_strings_buffer=16\nopcache.max_accelerated_files=20000\nopcache.validate_timestamps=0\nopcache.save_comments=1\n' > /usr/local/etc/php/conf.d/opcache.ini
+
+# Enable Apache mod_rewrite & mod_deflate (gzip) and set DocumentRoot to Laravel's public/ directory
+RUN a2enmod rewrite deflate
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
     && sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf \
-    && printf '<Directory /var/www/html/public>\n    AllowOverride All\n    Require all granted\n</Directory>\n' > /etc/apache2/conf-available/laravel.conf \
+    && printf '<Directory /var/www/html/public>\n    AllowOverride All\n    Require all granted\n</Directory>\n<IfModule mod_deflate.c>\n    AddOutputFilterByType DEFLATE application/json text/plain text/html text/css application/javascript image/svg+xml\n</IfModule>\n' > /etc/apache2/conf-available/laravel.conf \
     && a2enconf laravel
 
 # Install Composer

@@ -52,7 +52,12 @@ return [
     |
     */
 
-    'url' => env('APP_URL', 'http://localhost'),
+    'url' => env(
+        'APP_URL',
+        env('APP_ENV', 'production') === 'production'
+            ? 'https://pivodent-saas-clinic-system.onrender.com'
+            : 'http://localhost'
+    ),
 
     'frontend_url' => env(
         'FRONTEND_URL',

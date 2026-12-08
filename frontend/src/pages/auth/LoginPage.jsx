@@ -88,7 +88,7 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
       return false;
     }
 
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '1093847291038-dummyclientid.apps.googleusercontent.com';
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '587448436248-uqhrje8g096lj7qaq9qo6ct995vvog4b.apps.googleusercontent.com';
     window.google.accounts.id.initialize({
       client_id: clientId,
       callback: handleGoogleLoginResponse,
@@ -140,11 +140,16 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
     if (!unverifiedEmail || resendCooldown > 0 || resendLoading) return;
     setResendLoading(true);
     try {
-      await apiResendVerification(unverifiedEmail);
-      showToast('Request received. Check your inbox and spam folder; if no email arrives, contact support.', 'info');
+      const res = await apiResendVerification(unverifiedEmail);
+      showToast(
+        res?.message || 'A fresh verification email has been sent. Check your inbox and spam folder.',
+        'success'
+      );
       setResendCooldown(60);
     } catch (err) {
-      showToast(err.message || 'Failed to resend verification email.', 'error');
+      const msg = err.message || 'Failed to resend verification email.';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setResendLoading(false);
     }
@@ -194,7 +199,7 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
     if (!showSuccessModal || !authData) return;
     const timer = setTimeout(() => {
       handleProceed();
-    }, 1200);
+    }, 450);
     return () => clearTimeout(timer);
   }, [showSuccessModal, authData, handleProceed]);
 

@@ -5,7 +5,7 @@ import {
 
 import ConfirmModal from '../../../../components/ui/ConfirmModal';
 import { useNotifications } from '../../../../context/NotificationContext';
-import { apiFetch } from '../../../../api/client';
+import { apiFetch, API_ROOT } from '../../../../api/client';
 
 function validateFacebookOAuthUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -148,10 +148,7 @@ const FacebookIntegration = ({
     };
   }, []);
 
-  const rawApi = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '';
-  const BASE_URL = rawApi
-    ? `${rawApi.replace(/\/api(\/dashboard|\/superadmin|\/public\/clinics)?\/?$/, '').replace(/\/+$/, '')}/api`
-    : '/api';
+  const BASE_URL = API_ROOT;
 
   const fetchPageDetails = useCallback(async () => {
     try {

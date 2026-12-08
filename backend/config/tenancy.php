@@ -16,10 +16,16 @@ return [
      *
      * Only relevant if you're using the domain or subdomain identification middleware.
      */
-    'central_domains' => array_values(array_filter(array_map(
+    'central_domains' => array_values(array_unique(array_filter(array_map(
         'trim',
-        explode(',', (string) env('CENTRAL_DOMAINS', '127.0.0.1,localhost'))
-    ))),
+        array_merge(
+            explode(',', (string) env('CENTRAL_DOMAINS', '127.0.0.1,localhost')),
+            [
+                (string) parse_url((string) env('APP_URL', ''), PHP_URL_HOST),
+                'pivodent-saas-clinic-system.onrender.com',
+            ]
+        )
+    )))),
 
     /**
      * Tenancy bootstrappers are executed when tenancy is initialized.

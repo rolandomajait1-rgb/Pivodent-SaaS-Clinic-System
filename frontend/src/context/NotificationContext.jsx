@@ -17,6 +17,7 @@ export function NotificationProvider({ children }) {
   const isFirstLoadRef = useRef(true);
   const knownIdsRef = useRef(new Set());
   const inFlightRef = useRef(false);
+  const lastFetchedAtRef = useRef(0);
   const abortControllerRef = useRef(null);
   const notificationsRef = useRef(notifications);
 
@@ -36,11 +37,28 @@ export function NotificationProvider({ children }) {
   }, []);
 
   // Fetch notifications from backend
-  const fetchLiveNotifications = useCallback(async (isBackground = false) => {
+  const fetchLiveNotifications = useCallback(async (isBackground = false, force = false) => {
     const token = localStorage.getItem('token');
     if (!token || inFlightRef.current) return;
+    if (typeof window !== 'undefined') {
+      const p = window.location.pathname;
+      if (
+        p.startsWith('/book') ||
+        p.startsWith('/superadmin') ||
+        p === '/login' ||
+        p === '/register' ||
+        p === '/privacy-policy' ||
+        p === '/terms-of-service'
+      ) {
+        return;
+      }
+    }
+    if (!force && typeof document !== 'undefined' && document.hidden) return;
+    const nowMs = Date.now();
+    if (!force && isBackground && nowMs - lastFetchedAtRef.current < 20000) return;
 
     inFlightRef.current = true;
+    lastFetchedAtRef.current = nowMs;
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
@@ -102,29 +120,29 @@ export function NotificationProvider({ children }) {
     };
   }, []);
 
-  // Initial load and periodic polling
+    // Initial load and periodic polling
   useEffect(() => {
     let active = true;
     const token = localStorage.getItem('token');
     if (token) {
       Promise.resolve().then(() => {
-        if (active) fetchLiveNotifications(true);
+        if (active) fetchLiveNotifications(true, true);
       });
     }
 
-    // Poll every 25 seconds for new appointment notifications
+    // Poll every 45 seconds when tab is visible for new appointment notifications
     const interval = setInterval(() => {
       const currentToken = localStorage.getItem('token');
       if (currentToken) {
-        fetchLiveNotifications(true);
+        fetchLiveNotifications(true, false);
       }
-    }, 25000);
+    }, 45000);
 
-    // Also re-check when the user focuses the window
+    // Throttled re-check when the user focuses the window
     const handleFocus = () => {
       const currentToken = localStorage.getItem('token');
       if (currentToken) {
-        fetchLiveNotifications(true);
+        fetchLiveNotifications(true, false);
       }
     };
     window.addEventListener('focus', handleFocus);
@@ -228,7 +246,7 @@ export function NotificationProvider({ children }) {
         markAsRead,
         markAllAsRead,
         clearAll,
-        refreshNotifications: () => fetchLiveNotifications(true),
+        refreshNotifications: () => fetchLiveNotifications(true, true),
         toasts,
       }}
     >

@@ -242,9 +242,10 @@ class StaffController extends Controller
         $staffNameEncoded = urlencode($staff->name);
         $inviteUrl = "{$appBaseUrl}/accept-invite?token={$inviteToken}&role={$roleEncoded}&clinic={$clinicNameEncoded}&name={$staffNameEncoded}";
 
+        $inviteEmailSent = false;
         try {
             $mailService = resolve(MailService::class);
-            $mailService->sendStaffInvitationEmail($clinic, $staff, $inviteUrl, $validated['role']);
+            $inviteEmailSent = $mailService->sendStaffInvitationEmail($clinic, $staff, $inviteUrl, $validated['role']);
         } catch (\Throwable $e) {
             Log::warning('Failed to dispatch staff invitation email: ' . $e->getMessage());
         }
@@ -260,7 +261,10 @@ class StaffController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Staff member created successfully. An invitation email has been dispatched.',
+            'invite_email_sent' => $inviteEmailSent,
+            'message' => $inviteEmailSent
+                ? 'Staff member created successfully. An invitation email has been dispatched.'
+                : 'Staff member created, but the invitation email could not be sent. Share the invite link manually or check mail settings.',
             'staff' => [
                 'id' => $staff->id,
                 'name' => $staff->name,

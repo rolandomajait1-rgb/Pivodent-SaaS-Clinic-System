@@ -174,11 +174,16 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
     if (resendCooldown > 0 || resendLoading) return;
     setResendLoading(true);
     try {
-      await resendVerification(email);
-      showToast('Request received. Check your inbox and spam folder; if no email arrives, contact support.', 'info');
+      const res = await resendVerification(email);
+      showToast(
+        res?.message || 'A fresh verification email has been sent. Check your inbox and spam folder.',
+        'success'
+      );
       setResendCooldown(60);
     } catch (err) {
-      showToast(err.message || 'Failed to resend verification link.', 'error');
+      const msg = err.message || 'Failed to resend verification link.';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setResendLoading(false);
     }

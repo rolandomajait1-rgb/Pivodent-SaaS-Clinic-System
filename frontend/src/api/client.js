@@ -1,5 +1,7 @@
 import { clearStorageByPrefix } from '../utils/storage';
 
+export const PRODUCTION_API_ORIGIN = 'https://pivodent-saas-clinic-system.onrender.com';
+
 export const resolveApiOrigin = () => {
   const raw = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '';
   if (raw) {
@@ -9,6 +11,9 @@ export const resolveApiOrigin = () => {
   }
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname;
+    if (hostname.endsWith('.vercel.app')) {
+      return PRODUCTION_API_ORIGIN;
+    }
     if (window.location.port === '5173' || (hostname !== 'localhost' && hostname !== '127.0.0.1')) {
       return '';
     }
@@ -115,8 +120,12 @@ export async function parseApiResponse(res, fallbackMessage = 'Request failed.')
       (data && typeof data === 'object' && (data.message || data.error)) ||
       firstFieldError ||
       fallbackMessage;
+    const isSafeServiceUnavailableMessage =
+      res.status === 503 &&
+      Boolean(data && typeof data === 'object' && data.message) &&
+      !INTERNAL_ERROR_PATTERN.test(String(rawMessage || ''));
     const message =
-      res.status >= 500 || INTERNAL_ERROR_PATTERN.test(String(rawMessage || ''))
+      ((res.status >= 500 && !isSafeServiceUnavailableMessage) || INTERNAL_ERROR_PATTERN.test(String(rawMessage || '')))
         ? fallbackMessage
         : String(rawMessage);
     throw new ApiError(message, {

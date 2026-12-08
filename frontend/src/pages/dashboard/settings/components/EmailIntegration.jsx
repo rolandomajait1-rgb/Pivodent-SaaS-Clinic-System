@@ -45,7 +45,7 @@ const EmailIntegration = ({
       ? API_ROOT
       : typeof window !== 'undefined'
         ? `${window.location.origin}${API_ROOT || '/api'}`
-        : 'https://pivodent-api.onrender.com/api';
+        : 'https://pivodent-saas-clinic-system.onrender.com/api';
   const inboundEndpoint = `${apiBaseOrigin.replace(/\/+$/, '')}/webhook/email/${clinicSlug}`;
 
   const gmailHelperCode = `function forwardClinicEmailsToPivodent() {

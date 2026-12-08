@@ -1,40 +1,54 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Sidebar from './components/layout/Sidebar';
-import DashboardOverview from './pages/dashboard/DashboardOverview';
-import ScheduleCalendar from './pages/dashboard/ScheduleCalendar';
-import PatientRecords from './pages/dashboard/PatientRecords';
-import ReportsAnalytics from './pages/dashboard/ReportsAnalytics';
-import StaffUsers from './pages/dashboard/StaffUsers';
-import MessengerInbox from './pages/dashboard/MessengerInbox';
-import ClinicSettings from './pages/dashboard/settings/ClinicSettings';
-import SubscriptionBilling from './pages/dashboard/SubscriptionBilling';
-import ProfilePage from './pages/dashboard/ProfilePage';
-import NotFoundPage from './pages/NotFoundPage';
-import LoginPage from './pages/auth/LoginPage';
-import RegisterPage from './pages/auth/RegisterPage';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { logout, verifyEmail, resetPassword, acceptInvite, checkInviteToken, getMe, getPlatformAnnouncements } from './api';
+import { resolveApiOrigin } from './api/client';
 import { NotificationProvider, useNotifications } from './context/NotificationContext';
-import NotificationCenter from './components/layout/NotificationCenter';
 import ConfirmModal from './components/ui/ConfirmModal';
 import assets from './assets';
 import { getRoleConfig, normalizeRoleKey } from './utils/permissions';
 import { noCopyPasteProps } from './utils/clipboardGuard';
 import { safeStorageGet, safeStorageSet, clearStorageByPrefix } from './utils/storage';
-import { SystemTourGuide, getTourStorageKey } from './components/onboarding';
+import { getTourStorageKey } from './components/onboarding/tourSteps';
 import { CreditCard, SignOut, Eye, EyeSlash, ShieldCheck, CheckCircle, User, Compass, Question } from '@phosphor-icons/react';
 
 const LandingPage = lazy(() => import('./pages/landing/LandingPage'));
+const LegalPage = lazy(() => import('./pages/legal/LegalPage'));
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const SuperadminDashboard = lazy(() => import('./pages/superadmin/SuperadminDashboard'));
 const PublicBookingPortal = lazy(() => import('./pages/booking/PublicBookingPortal'));
 const OnboardingWizard = lazy(() => import('./pages/onboarding/OnboardingWizard'));
+const DashboardOverview = lazy(() => import('./pages/dashboard/DashboardOverview'));
+const ScheduleCalendar = lazy(() => import('./pages/dashboard/ScheduleCalendar'));
+const PatientRecords = lazy(() => import('./pages/dashboard/PatientRecords'));
+const ReportsAnalytics = lazy(() => import('./pages/dashboard/ReportsAnalytics'));
+const StaffUsers = lazy(() => import('./pages/dashboard/StaffUsers'));
+const MessengerInbox = lazy(() => import('./pages/dashboard/MessengerInbox'));
+const ClinicSettings = lazy(() => import('./pages/dashboard/settings/ClinicSettings'));
+const SubscriptionBilling = lazy(() => import('./pages/dashboard/SubscriptionBilling'));
+const ProfilePage = lazy(() => import('./pages/dashboard/ProfilePage'));
+const NotificationCenter = lazy(() => import('./components/layout/NotificationCenter'));
+const SystemTourGuide = lazy(() => import('./components/onboarding/SystemTourGuide'));
+
+let backendWarmupTriggered = false;
 
 function RouteLoader() {
   return (
     <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#f3f8f7] gap-3">
       <div className="h-9 w-9 rounded-full border-3 border-[#d6e6e4] border-t-[#1a8a7a] animate-spin" />
       <span className="text-xs font-medium text-[#5c7876]">Loading Pivodent...</span>
+    </div>
+  );
+}
+
+function TabLoader() {
+  return (
+    <div className="flex-1 w-full min-h-[260px] flex flex-col items-center justify-center gap-2.5 py-12">
+      <div className="h-7 w-7 rounded-full border-3 border-[#d6e6e4] border-t-[#1a8a7a] animate-spin" />
+      <span className="text-xs font-medium text-[#5c7876]">Loading view...</span>
     </div>
   );
 }
@@ -64,9 +78,20 @@ const NAV_ITEMS = [
   { id: 'settings',  label: 'Clinic Settings',     icon: assets.figmaNavSettings },
 ];
 
+function hasInitialVerifyEmailToken() {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('token');
+  const path = window.location.pathname;
+  return Boolean(token && (path.startsWith('/verify-email') || params.get('type') === 'verify-email'));
+}
+
+const processedVerificationTokens = new Set();
+
 export function AppContent() {
   const { unreadCount, showToast } = useNotifications();
   const [showNotifications, setShowNotifications] = useState(false);
+  const [isVerifyingEmail, setIsVerifyingEmail] = useState(() => hasInitialVerifyEmailToken());
   const [showVerifiedSuccessModal, setShowVerifiedSuccessModal] = useState(false);
   const [verifyErrorModal, setVerifyErrorModal] = useState('');
 
@@ -99,6 +124,12 @@ export function AppContent() {
 
   const resolveViewFromPath = (pathname) => {
     const p = String(pathname || '/').replace(/\/+$/, '') || '/';
+    if (p === '/privacy-policy' || p === '/privacy') {
+      return 'privacy-policy';
+    }
+    if (p === '/terms-of-service' || p === '/terms') {
+      return 'terms-of-service';
+    }
     if (p === '/superadmin' || p.startsWith('/superadmin/')) {
       return 'superadmin';
     }
@@ -131,6 +162,8 @@ export function AppContent() {
       login: '/login',
       register: '/register',
       dashboard: '/dashboard',
+      'privacy-policy': '/privacy-policy',
+      'terms-of-service': '/terms-of-service',
     };
     const targetPath = pathMap[nextView];
     if (targetPath && window.location.pathname !== targetPath) {
@@ -148,7 +181,7 @@ export function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (view !== 'landing' && theme === 'dark') {
+    if (view !== 'landing' && view !== 'privacy-policy' && view !== 'terms-of-service' && theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
@@ -488,8 +521,21 @@ export function AppContent() {
     return () => window.removeEventListener('pivodent:unauthorized', handleUnauthorizedEvent);
   }, [showToast, navigateToView]);
 
-  /* Session Heartbeat & Verification (Dashboard Only: Mount, Window Focus, and 15s Interval) */
+  /* Silent backend warm-up ping on public entry screens to minimize Render cold-start latency */
+  useEffect(() => {
+    if (backendWarmupTriggered) return;
+    if (view !== 'landing' && view !== 'login' && view !== 'register') return;
+    const origin = resolveApiOrigin();
+    if (!origin || !origin.startsWith('http')) return;
+    backendWarmupTriggered = true;
+    fetch(`${origin}/up`, { mode: 'no-cors', cache: 'no-store' }).catch(() => {
+      // Non-critical warmup ping
+    });
+  }, [view]);
+
+  /* Session Heartbeat & Verification (Dashboard Only: Mount, Throttled Focus, and 60s Interval) */
   const heartbeatInFlightRef = useRef(false);
+  const lastHeartbeatAtRef = useRef(0);
 
   useEffect(() => {
     if (view !== 'dashboard') return undefined;
@@ -499,10 +545,14 @@ export function AppContent() {
     let isMounted = true;
     let activeController = null;
 
-    const verifyActiveSession = async () => {
+    const verifyActiveSession = async (force = false) => {
       if (!localStorage.getItem('token') || heartbeatInFlightRef.current) return;
+      if (!force && typeof document !== 'undefined' && document.hidden) return;
+      const nowMs = Date.now();
+      if (!force && nowMs - lastHeartbeatAtRef.current < 20000) return;
 
       heartbeatInFlightRef.current = true;
+      lastHeartbeatAtRef.current = nowMs;
       const controller = new AbortController();
       activeController = controller;
 
@@ -555,20 +605,20 @@ export function AppContent() {
     };
 
     // Immediate check on mount
-    verifyActiveSession();
+    verifyActiveSession(true);
 
-    // Check whenever tab is refocused
+    // Throttled check whenever tab is refocused
     const handleFocus = () => {
-      verifyActiveSession();
+      verifyActiveSession(false);
     };
     window.addEventListener('focus', handleFocus);
 
-    // Heartbeat check every 15s when active on dashboard
+    // Heartbeat check every 60s when tab is active on dashboard
     const interval = setInterval(() => {
       if (localStorage.getItem('token')) {
-        verifyActiveSession();
+        verifyActiveSession(false);
       }
-    }, 15000);
+    }, 60000);
 
     return () => {
       isMounted = false;
@@ -619,6 +669,8 @@ export function AppContent() {
       } else if (path.startsWith('/reset-password') || params.get('type') === 'reset') {
         window.history.replaceState({}, document.title, '/');
       } else if (path.startsWith('/verify-email') || params.get('type') === 'verify-email') {
+        if (processedVerificationTokens.has(token)) return;
+        processedVerificationTokens.add(token);
         window.history.replaceState({}, document.title, window.location.pathname.startsWith('/verify-email') ? '/' : window.location.pathname);
         verifyEmail(token)
           .then((data) => {
@@ -629,6 +681,9 @@ export function AppContent() {
           .catch((err) => {
             setVerifyErrorModal(err.message || 'The email verification link is invalid or has expired.');
             showToast(err.message || 'Verification failed.', 'error');
+          })
+          .finally(() => {
+            setIsVerifyingEmail(false);
           });
       }
     }
@@ -779,6 +834,24 @@ export function AppContent() {
 
   const renderModals = () => (
     <>
+      {/* EMAIL VERIFICATION LOADING MODAL */}
+      {isVerifyingEmail && (
+        <div
+          className="fixed inset-0 z-[100] backdrop-blur-[3.5px] bg-[rgba(54,73,70,0.5)] flex items-center justify-center p-4"
+          style={{ fontFamily: "'DM Sans', sans-serif" }}
+        >
+          <div className="bg-white border border-[#dfeae8] rounded-[14px] p-[28px] max-w-[380px] w-full shadow-[0px_22px_60px_0px_rgba(23,61,57,0.25)] flex flex-col items-center text-center gap-3">
+            <div className="h-9 w-9 rounded-full border-3 border-[#d6e6e4] border-t-[#1a8a7a] animate-spin" />
+            <h3 className="text-[#102f2e] text-[17px] font-semibold">
+              Verifying your email...
+            </h3>
+            <p className="text-[#607a77] text-[12.5px] leading-[18px]">
+              Please wait while we activate your Pivodent clinic workspace.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* EMAIL VERIFICATION SUCCESS MODAL (PIVODENT DESIGN) */}
       {showVerifiedSuccessModal && (
         <div
@@ -1214,12 +1287,14 @@ export function AppContent() {
     return (
       <>
         {renderModals()}
-        <NotFoundPage
-          isAuthenticated={isAuth}
-          onGoHome={() => {
-            navigateToView(isAuth ? 'dashboard' : 'landing');
-          }}
-        />
+        <Suspense fallback={<RouteLoader />}>
+          <NotFoundPage
+            isAuthenticated={isAuth}
+            onGoHome={() => {
+              navigateToView(isAuth ? 'dashboard' : 'landing');
+            }}
+          />
+        </Suspense>
       </>
     );
   }
@@ -1250,6 +1325,24 @@ export function AppContent() {
     );
   }
 
+  if (view === 'privacy-policy' || view === 'terms-of-service') {
+    const isAuth = Boolean(localStorage.getItem('token') && localStorage.getItem('user'));
+    return (
+      <>
+        {renderModals()}
+        <Suspense fallback={<RouteLoader />}>
+          <LegalPage
+            type={view === 'privacy-policy' ? 'privacy' : 'terms'}
+            onBack={() => navigateToView(isAuth ? 'dashboard' : 'landing')}
+            onSwitchType={(nextType) =>
+              navigateToView(nextType === 'privacy' ? 'privacy-policy' : 'terms-of-service')
+            }
+          />
+        </Suspense>
+      </>
+    );
+  }
+
   if (view === 'landing') {
     return (
       <>
@@ -1258,6 +1351,8 @@ export function AppContent() {
           <LandingPage
             onLogin={() => navigateToView('login')}
             onGetStarted={() => navigateToView('register')}
+            onOpenPrivacy={() => navigateToView('privacy-policy')}
+            onOpenTerms={() => navigateToView('terms-of-service')}
             theme={theme}
             toggleTheme={toggleTheme}
           />
@@ -1270,11 +1365,13 @@ export function AppContent() {
     return (
       <>
         {renderModals()}
-        <LoginPage
-          onLogin={handleLoginSuccess}
-          onBack={() => navigateToView('landing')}
-          onSwitchToRegister={() => navigateToView('register')}
-        />
+        <Suspense fallback={<RouteLoader />}>
+          <LoginPage
+            onLogin={handleLoginSuccess}
+            onBack={() => navigateToView('landing')}
+            onSwitchToRegister={() => navigateToView('register')}
+          />
+        </Suspense>
       </>
     );
   }
@@ -1283,11 +1380,13 @@ export function AppContent() {
     return (
       <>
         {renderModals()}
-        <RegisterPage
-          onRegister={handleLoginSuccess}
-          onBack={() => navigateToView('landing')}
-          onSwitchToLogin={() => navigateToView('login')}
-        />
+        <Suspense fallback={<RouteLoader />}>
+          <RegisterPage
+            onRegister={handleLoginSuccess}
+            onBack={() => navigateToView('landing')}
+            onSwitchToLogin={() => navigateToView('login')}
+          />
+        </Suspense>
       </>
     );
   }
@@ -1310,14 +1409,16 @@ export function AppContent() {
         </ErrorBoundary>
       )}
       {showTourGuide && !showWizard && (
-        <SystemTourGuide
-          isOpen={showTourGuide}
-          user={user}
-          clinic={clinic}
-          onNavigateTab={handleTourNavigateTab}
-          onClose={handleCloseTourGuide}
-          onComplete={handleCloseTourGuide}
-        />
+        <Suspense fallback={null}>
+          <SystemTourGuide
+            isOpen={showTourGuide}
+            user={user}
+            clinic={clinic}
+            onNavigateTab={handleTourNavigateTab}
+            onClose={handleCloseTourGuide}
+            onComplete={handleCloseTourGuide}
+          />
+        </Suspense>
       )}
       {/* Sidebar navigation */}
       <Sidebar
@@ -1766,11 +1867,15 @@ export function AppContent() {
                 )}
               </button>
               
-              <NotificationCenter 
-                isOpen={showNotifications} 
-                onClose={() => setShowNotifications(false)} 
-                setActiveTab={setActiveTab}
-              />
+              {showNotifications && (
+                <Suspense fallback={null}>
+                  <NotificationCenter 
+                    isOpen={showNotifications} 
+                    onClose={() => setShowNotifications(false)} 
+                    setActiveTab={setActiveTab}
+                  />
+                </Suspense>
+              )}
             </div>
 
             {/* User Avatar Pill & Account Dropdown */}
@@ -1931,7 +2036,9 @@ export function AppContent() {
             })}
 
           <ErrorBoundary key={effectiveActiveTab} compact title="Section Error">
-            {renderTabContent()}
+            <Suspense fallback={<TabLoader />}>
+              {renderTabContent()}
+            </Suspense>
           </ErrorBoundary>
 
           {/* Confirm Modal */}

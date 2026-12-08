@@ -1,6 +1,6 @@
 import assets from '../../../assets';
 
-export default function Footer({ onLogin, onGetStarted }) {
+export default function Footer({ onLogin, onGetStarted, onOpenPrivacy, onOpenTerms }) {
   const footerColumns = [
     {
       title: 'PLATFORM',
@@ -92,9 +92,35 @@ export default function Footer({ onLogin, onGetStarted }) {
 
         {/* Bottom bar */}
         <div className="pt-8 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-slate-500 text-[13.5px]">
-            © {new Date().getFullYear()} Pivodent. All rights reserved.
-          </p>
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-5 gap-y-2 text-[13.5px]">
+            <p className="text-slate-500">
+              © {new Date().getFullYear()} Pivodent. All rights reserved.
+            </p>
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && onOpenPrivacy) {
+                  e.preventDefault();
+                  onOpenPrivacy();
+                }
+              }}
+              className="text-slate-400 hover:text-white transition-colors"
+            >
+              Privacy Policy
+            </a>
+            <a
+              href="/terms-of-service"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && onOpenTerms) {
+                  e.preventDefault();
+                  onOpenTerms();
+                }
+              }}
+              className="text-slate-400 hover:text-white transition-colors"
+            >
+              Terms of Service
+            </a>
+          </div>
 
           <div className="flex items-center gap-3">
             {socialIcons.map(item => (

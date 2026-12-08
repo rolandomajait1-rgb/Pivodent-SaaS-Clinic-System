@@ -21,7 +21,8 @@ class SuperadminApiController extends Controller
             'password' => 'required',
         ]);
 
-        $user = User::where('email', $request->email)
+        $normalizedEmail = strtolower(trim((string) $request->email));
+        $user = User::whereRaw('LOWER(email) = ?', [$normalizedEmail])
             ->where('is_superadmin', true)
             ->first();
 
@@ -884,14 +885,13 @@ class SuperadminApiController extends Controller
 
         try {
             $mailService = resolve(\App\Services\MailService::class);
-            $mailService->sendEmail(
+            $emailSent = $mailService->sendEmail(
                 $owner->email,
                 "Password Reset Requested - {$clinic->clinic_name}",
                 "<p>Hello " . e($owner->name) . ",</p><p>Pivodent platform support initiated a password reset for your clinic owner account at <strong>" . e($clinic->clinic_name) . "</strong>.</p><p><a href=\"{$resetUrl}\">Click here to set a new password</a></p><p>This link expires in 60 minutes.</p>",
                 $clinic->clinic_name,
                 $clinic
             );
-            $emailSent = true;
         } catch (\Throwable $e) {
             Log::warning('Superadmin owner password reset email failed to send', [
                 'clinic_id' => $clinic->id,

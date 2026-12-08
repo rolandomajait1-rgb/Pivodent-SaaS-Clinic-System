@@ -748,4 +748,161 @@ class ValidationSecurityTest extends TestCase
         $clinic->update(['status' => 'suspended']);
         $this->assertFalse($clinic->fresh()->hasActiveSubscription());
     }
+
+    public function test_register_rolls_back_when_verification_email_fails_and_blocks_trashed_or_clinic_emails(): void
+    {
+        // 1. Mock MailService failure during registration
+        $failingMail = \Mockery::mock(\App\Services\MailService::class);
+        $failingMail->shouldReceive('sendEmail')->once()->andReturn(false);
+        $this->app->instance(\App\Services\MailService::class, $failingMail);
+
+        $payload = [
+            'clinic_name' => 'Rollback Dental',
+            'owner_name' => 'Dr. Rollback',
+            'email' => 'rollback@example.com',
+            'password' => 'StrongPass123!',
+            'password_confirmation' => 'StrongPass123!',
+            'contact_number' => '09171234567',
+            'address' => 'Makati City',
+        ];
+
+        $this->postJson('/api/dashboard/auth/register', $payload)
+            ->assertStatus(503)
+            ->assertJsonPath('verification_email_sent', false)
+            ->assertJsonPath('requires_verification', false);
+
+        // User/clinic must NOT be stranded in DB after email failure
+        $this->assertNull(ClinicStaff::withTrashed()->where('email', 'rollback@example.com')->first());
+        $this->assertNull(Clinic::withTrashed()->where('email', 'rollback@example.com')->first());
+
+        // 2. Retrying registration once MailService succeeds works with the same email
+        $passingMail = \Mockery::mock(\App\Services\MailService::class);
+        $passingMail->shouldReceive('sendEmail')->once()->andReturn(true);
+        $this->app->instance(\App\Services\MailService::class, $passingMail);
+
+        $this->postJson('/api/dashboard/auth/register', $payload)
+            ->assertStatus(201)
+            ->assertJsonPath('verification_email_sent', true);
+
+        // 3. Soft-deleted staff email still returns clean 422 instead of DB unique violation 500
+        $createdStaff = ClinicStaff::where('email', 'rollback@example.com')->firstOrFail();
+        $createdStaff->delete();
+
+        $this->postJson('/api/dashboard/auth/register', $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['email']);
+    }
+
+    public function test_resend_verification_returns_503_when_email_dispatch_fails(): void
+    {
+        $clinic = Clinic::first();
+        ClinicStaff::create([
+            'clinic_id' => $clinic->id,
+            'name' => 'Unverified Owner',
+            'email' => 'unverified.resend@example.com',
+            'password' => Hash::make('Password123!'),
+            'role' => 'owner',
+            'is_active' => false,
+            'email_verified_at' => null,
+        ]);
+
+        $failingMail = \Mockery::mock(\App\Services\MailService::class);
+        $failingMail->shouldReceive('sendEmail')->once()->andReturn(false);
+        $this->app->instance(\App\Services\MailService::class, $failingMail);
+
+        $this->postJson('/api/dashboard/auth/resend-verification', [
+            'email' => 'unverified.resend@example.com',
+        ])->assertStatus(503)
+            ->assertJsonPath('verification_email_sent', false);
+    }
+
+    public function test_google_login_activates_unverified_owner_but_blocks_admin_deactivated_staff(): void
+    {
+        $clinic = Clinic::first();
+        config(['services.google.client_id' => 'test-google-client-id']);
+
+        $unverifiedOwner = ClinicStaff::create([
+            'clinic_id' => $clinic->id,
+            'name' => 'Dr. Google Pending',
+            'email' => 'google.pending@example.com',
+            'password' => Hash::make('Password123!'),
+            'role' => 'owner',
+            'is_active' => false,
+            'email_verified_at' => null,
+        ]);
+
+        $deactivatedStaff = ClinicStaff::create([
+            'clinic_id' => $clinic->id,
+            'name' => 'Deactivated Staff',
+            'email' => 'deactivated.google@example.com',
+            'password' => Hash::make('Password123!'),
+            'role' => 'staff',
+            'is_active' => false,
+            'email_verified_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://oauth2.googleapis.com/tokeninfo*pending-token*' => Http::response([
+                'aud' => 'test-google-client-id',
+                'email' => 'GOOGLE.PENDING@example.com',
+                'email_verified' => 'true',
+            ], 200),
+            'https://oauth2.googleapis.com/tokeninfo*deactivated-token*' => Http::response([
+                'aud' => 'test-google-client-id',
+                'email' => 'deactivated.google@example.com',
+                'email_verified' => 'true',
+            ], 200),
+        ]);
+
+        // Unverified registered owner can activate and sign in via Google
+        $this->postJson('/api/dashboard/auth/google-login', [
+            'credential' => 'pending-token',
+        ])->assertStatus(200)
+            ->assertJsonStructure(['token', 'user', 'clinic']);
+
+        $unverifiedOwner->refresh();
+        $this->assertTrue($unverifiedOwner->is_active);
+        $this->assertNotNull($unverifiedOwner->email_verified_at);
+
+        // Verified but admin-deactivated staff remains blocked (403)
+        $this->postJson('/api/dashboard/auth/google-login', [
+            'credential' => 'deactivated-token',
+        ])->assertStatus(403);
+    }
+
+    public function test_superadmin_login_is_case_insensitive_and_mail_service_supports_brevo_http_api(): void
+    {
+        $admin = User::create([
+            'name' => 'Case Admin',
+            'email' => 'case.super@pivodent.io',
+            'password' => Hash::make('SecretPass123!'),
+        ]);
+        $admin->is_superadmin = true;
+        $admin->save();
+
+        $this->postJson('/api/superadmin/auth/login', [
+            'email' => 'CASE.SUPER@pivodent.io',
+            'password' => 'SecretPass123!',
+        ])->assertStatus(200)
+            ->assertJsonStructure(['token', 'user']);
+
+        // Brevo HTTP API dispatch when BREVO_API_KEY is configured
+        config([
+            'services.brevo.api_key' => 'xkeysib-test-key',
+            'mail.from.address' => 'verified@pivodent.com',
+        ]);
+        Http::fake([
+            'https://api.brevo.com/v3/smtp/email' => Http::response(['messageId' => '<msg-123>'], 201),
+        ]);
+
+        $mailService = resolve(\App\Services\MailService::class);
+        $sent = $mailService->sendEmail('patient@example.com', 'Brevo Test', '<p>Hello</p>');
+        $this->assertTrue($sent);
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://api.brevo.com/v3/smtp/email'
+                && $request->hasHeader('api-key', 'xkeysib-test-key')
+                && $request['sender']['email'] === 'verified@pivodent.com';
+        });
+    }
 }

@@ -33,7 +33,7 @@ class TenantManager
                 (array) config('tenancy.central_domains', [])
             );
 
-            if (!in_array($host, $centralDomains, true)) {
+            if (!in_array($host, $centralDomains, true) && !str_ends_with($host, '.onrender.com')) {
                 $subdomain = explode('.', $host)[0] ?? null;
 
                 if ($subdomain && !in_array($subdomain, ['localhost', '127', 'admin', 'superadmin', 'api'], true)) {

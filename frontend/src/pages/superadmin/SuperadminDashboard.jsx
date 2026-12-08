@@ -13,27 +13,10 @@ import {
   PlanFormModal,
   RejectApplicationModal,
 } from './components/PendingAndPlansViews';
+import { API_ROOT } from '../../api/client';
 import { normalizePlanFeaturesList } from './utils/superadminHelpers';
 
-const resolveSuperadminBaseUrl = () => {
-  const raw = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '';
-  if (raw) {
-    const origin = raw
-      .replace(/\/api(\/dashboard|\/superadmin|\/public\/clinics)?\/?$/, '')
-      .replace(/\/+$/, '');
-    return `${origin}/api/superadmin`;
-  }
-  if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname;
-    if (window.location.port === '5173' || (hostname !== 'localhost' && hostname !== '127.0.0.1')) {
-      return '/api/superadmin';
-    }
-    return `http://${hostname}:8000/api/superadmin`;
-  }
-  return '/api/superadmin';
-};
-
-const SUPERADMIN_API_URL = resolveSuperadminBaseUrl();
+const SUPERADMIN_API_URL = `${API_ROOT}/superadmin`;
 
 const DM_SANS_STYLE = {
   fontFamily: "'DM Sans', sans-serif",

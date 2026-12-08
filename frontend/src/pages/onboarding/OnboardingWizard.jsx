@@ -17,7 +17,7 @@ import {
   WarningCircle,
 } from '@phosphor-icons/react';
 import { updateSettings, addService } from '../../api';
-import { apiFetch } from '../../api/client';
+import { apiFetch, API_ROOT } from '../../api/client';
 import { useNotifications } from '../../context/NotificationContext';
 import assets from '../../assets';
 
@@ -164,12 +164,7 @@ export default function OnboardingWizard({ clinicData, onComplete }) {
     setChatbotInstructions(preset.notes);
   };
 
-  const resolveApiBaseUrl = () => {
-    const rawApi = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '';
-    return rawApi
-      ? `${rawApi.replace(/\/api(\/dashboard|\/superadmin|\/public\/clinics)?\/?$/, '').replace(/\/+$/, '')}/api`
-      : '/api';
-  };
+  const resolveApiBaseUrl = () => API_ROOT;
 
   useEffect(() => {
     const handleOAuthCallback = async () => {

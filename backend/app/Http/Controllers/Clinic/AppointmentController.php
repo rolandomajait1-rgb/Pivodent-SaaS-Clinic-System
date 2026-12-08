@@ -28,14 +28,18 @@ class AppointmentController extends Controller
         $startLastMonth = $now->copy()->subMonth()->startOfMonth();
         $endLastMonth = $now->copy()->subMonth()->endOfMonth();
 
-        // 1. Patient metrics
-        $totalPatients = Patient::where('clinic_id', $clinicId)->count();
-        $newPatientsThisMonth = Patient::where('clinic_id', $clinicId)
-            ->whereBetween('created_at', [$startThisMonth, $endThisMonth])
-            ->count();
-        $newPatientsLastMonth = Patient::where('clinic_id', $clinicId)
-            ->whereBetween('created_at', [$startLastMonth, $endLastMonth])
-            ->count();
+        // 1. Patient metrics (single aggregate query instead of 3 separate COUNT round-trips)
+        $patientStats = Patient::where('clinic_id', $clinicId)
+            ->selectRaw(
+                'COUNT(*) as total_patients, ' .
+                'SUM(CASE WHEN created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as new_this_month, ' .
+                'SUM(CASE WHEN created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as new_last_month',
+                [$startThisMonth, $endThisMonth, $startLastMonth, $endLastMonth]
+            )
+            ->first();
+        $totalPatients = (int) ($patientStats->total_patients ?? 0);
+        $newPatientsThisMonth = (int) ($patientStats->new_this_month ?? 0);
+        $newPatientsLastMonth = (int) ($patientStats->new_last_month ?? 0);
         $newPatientsGrowth = $newPatientsThisMonth - $newPatientsLastMonth;
 
         // 2. Pending bookings (requiring clinic staff action)
@@ -75,14 +79,12 @@ class AppointmentController extends Controller
             ->filter(fn($a) => in_array(strtolower($a->status), ['completed', 'approved', 'serving']))
             ->sum(fn($a) => $a->service ? (float)$a->service->price : 0);
 
-        $lastMonthAppointments = Appointment::where('clinic_id', $clinicId)
-            ->whereBetween('appointment_date', [$startLastMonth->toDateString(), $endLastMonth->toDateString()])
-            ->with('service')
-            ->get();
-
-        $revenueLastMonth = $lastMonthAppointments
-            ->filter(fn($a) => in_array(strtolower($a->status), ['completed', 'approved', 'serving']))
-            ->sum(fn($a) => $a->service ? (float)$a->service->price : 0);
+        $revenueLastMonth = (float) DB::table('appointments')
+            ->join('dental_services', 'appointments.dental_service_id', '=', 'dental_services.id')
+            ->where('appointments.clinic_id', $clinicId)
+            ->whereBetween('appointments.appointment_date', [$startLastMonth->toDateString(), $endLastMonth->toDateString()])
+            ->whereIn(DB::raw('LOWER(appointments.status)'), ['completed', 'approved', 'serving'])
+            ->sum('dental_services.price');
 
         if ($revenueLastMonth > 0) {
             $revenueGrowth = round((($revenueThisMonth - $revenueLastMonth) / $revenueLastMonth) * 100, 1);
@@ -92,11 +94,13 @@ class AppointmentController extends Controller
 
         // 5. Enrich today's appointments with patient history frequency
         $patientIds = $todayAppointments->pluck('patient_id')->unique()->filter();
-        $patientHistoryCounts = Appointment::where('clinic_id', $clinicId)
-            ->whereIn('patient_id', $patientIds)
-            ->select('patient_id', DB::raw('count(*) as count'))
-            ->groupBy('patient_id')
-            ->pluck('count', 'patient_id');
+        $patientHistoryCounts = $patientIds->isNotEmpty()
+            ? Appointment::where('clinic_id', $clinicId)
+                ->whereIn('patient_id', $patientIds)
+                ->select('patient_id', DB::raw('count(*) as count'))
+                ->groupBy('patient_id')
+                ->pluck('count', 'patient_id')
+            : collect();
 
         $enrichedTodayAppointments = $todayAppointments->map(function ($appt) use ($patientHistoryCounts) {
             $count = $patientHistoryCounts[$appt->patient_id] ?? 1;

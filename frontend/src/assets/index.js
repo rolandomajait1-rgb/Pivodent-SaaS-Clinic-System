@@ -16,16 +16,15 @@ import phoneIconContainer from './phone/Icon Container.svg';
 import phoneChatbotLogo   from './phone/chabot logo.svg';
 
 // Footer & CTA Banner Assets (from footer)
-import footerRectangle   from './footer/Rectangle.png';
+import footerRectangle   from './footer/Rectangle.webp';
 import footerFacebook    from './footer/Clip path group.svg';
 import footerGmail       from './footer/Clip path group-1.svg';
 import footerMessenger   from './footer/Clip path group-2.svg';
 import footerMeta        from './footer/images 2.svg';
-import footerSocialGrid  from './footer/Social Media Icons.svg';
 
 // Auth / Login and Sign up Assets (from auth)
-import authRectangle         from './auth/Rectangle2.png';
-import authBody              from './auth/Body.png';
+import authRectangle         from './auth/Rectangle2.webp';
+import authBody              from './auth/Body.webp';
 import authContainerGradient from './auth/Container.svg';
 
 // Dashboard Icons (from dashboard/clinic-owner)
@@ -160,7 +159,6 @@ export default {
   footerGmail,
   footerMessenger,
   footerMeta,
-  footerSocialGrid,
 
   // Fallbacks/Aliases for legacy asset imports
   dentalOfficeMockup: heroDashboard,
