@@ -5,11 +5,20 @@ namespace App\Services;
 use App\Models\Clinic;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 class MailService
 {
+    /**
+     * Resolve a valid non-empty platform default "From" address.
+     */
+    protected function resolveDefaultFromAddress(): string
+    {
+        $configured = trim((string) config('mail.from.address', ''));
+        return $configured !== '' ? $configured : 'noreply@pivodent.com';
+    }
     /**
      * Safely decrypt a clinic SMTP password, falling back to legacy plaintext values.
      */
@@ -67,20 +76,20 @@ class MailService
     /**
      * Resolve clinic-specific custom SMTP mailer if enabled and safe.
      *
-     * @return array{0: mixed, 1: string} [mailer, fromAddress]
+     * @return array{0: mixed, 1: string, 2: bool} [mailer, fromAddress, isCustomClinicSmtp]
      */
     protected function resolveMailerForClinic(?Clinic $clinic, string $defaultFromAddress): array
     {
         $mailer = Mail::mailer();
-        $fromAddress = $defaultFromAddress;
+        $fromAddress = trim($defaultFromAddress) !== '' ? trim($defaultFromAddress) : 'noreply@pivodent.com';
 
         if (!$clinic) {
-            return [$mailer, $fromAddress];
+            return [$mailer, $fromAddress, false];
         }
 
         $settings = $clinic->notification_settings ?? [];
         if (!($settings['smtp_enabled'] ?? false)) {
-            return [$mailer, $fromAddress];
+            return [$mailer, $fromAddress, false];
         }
 
         $host = trim((string) ($settings['smtp_host'] ?? ''));
@@ -92,16 +101,21 @@ class MailService
             throw new \RuntimeException('Invalid or disallowed SMTP host.');
         }
 
+        $port = (int) ($settings['smtp_port'] ?? 587);
+        $encryption = strtolower(trim((string) ($settings['smtp_encryption'] ?? 'tls')));
+        $scheme = ($encryption === 'ssl' || $port === 465) ? 'smtps' : ($encryption === 'none' ? 'smtp' : 'smtp');
+
         $mailerName = 'clinic_' . $clinic->id;
         $config = [
             'transport' => 'smtp',
-            'host' => $host,
-            'port' => (int) ($settings['smtp_port'] ?? 587),
+            'scheme' => $scheme,
             'encryption' => $settings['smtp_encryption'] ?? 'tls',
+            'host' => $host,
+            'port' => $port,
             'username' => $settings['smtp_username'] ?? '',
             'password' => $this->decryptSmtpPassword($settings['smtp_password'] ?? ''),
             'timeout' => 10,
-            'local_domain' => config('mail.mailers.smtp.local_domain'),
+            'local_domain' => config('mail.mailers.smtp.local_domain') ?: 'localhost',
         ];
 
         config(['mail.mailers.' . $mailerName => $config]);
@@ -110,9 +124,123 @@ class MailService
         }
 
         $mailer = Mail::mailer($mailerName);
-        $fromAddress = $settings['smtp_from_address'] ?? $fromAddress;
+        $customFrom = trim((string) ($settings['smtp_from_address'] ?? ''));
+        if ($customFrom !== '') {
+            $fromAddress = $customFrom;
+        }
 
-        return [$mailer, $fromAddress];
+        return [$mailer, $fromAddress, true];
+    }
+
+    /**
+     * Send an email via Brevo HTTPS Transactional Email API (port 443 fallback/primary).
+     */
+    protected function sendViaBrevoApi(
+        string $apiKey,
+        string $toEmail,
+        string $subject,
+        string $htmlContent,
+        string $fromAddress,
+        string $fromName,
+        ?string $replyToAddress = null
+    ): bool {
+        $payload = [
+            'sender' => [
+                'name' => $fromName,
+                'email' => $fromAddress,
+            ],
+            'to' => [
+                ['email' => $toEmail],
+            ],
+            'subject' => $subject,
+            'htmlContent' => $htmlContent,
+        ];
+
+        if ($replyToAddress && filter_var($replyToAddress, FILTER_VALIDATE_EMAIL)) {
+            $payload['replyTo'] = ['email' => $replyToAddress];
+        }
+
+        $response = Http::timeout(10)
+            ->withHeaders([
+                'api-key' => $apiKey,
+                'Accept' => 'application/json',
+                'Content-Type' => 'application/json',
+            ])
+            ->post('https://api.brevo.com/v3/smtp/email', $payload);
+
+        if ($response->failed()) {
+            Log::error('Brevo HTTP API email dispatch failed', [
+                'to' => $toEmail,
+                'status' => $response->status(),
+                'body' => $response->body(),
+            ]);
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Dispatch a rendered Blade email via configured SMTP/Laravel mailer or Brevo HTTP API.
+     */
+    protected function dispatchRenderedEmail(
+        string $view,
+        array $viewData,
+        string $toEmail,
+        string $subject,
+        string $fromName,
+        ?Clinic $clinic,
+        ?string $replyToAddress
+    ): bool {
+        $defaultFrom = $this->resolveDefaultFromAddress();
+        [$mailer, $fromAddress, $isCustomClinicSmtp] = $this->resolveMailerForClinic($clinic, $defaultFrom);
+
+        $isMailFaked = Mail::getFacadeRoot() instanceof \Illuminate\Support\Testing\Fakes\MailFake;
+        $brevoApiKey = trim((string) config('services.brevo.api_key', ''));
+        $smtpPassword = trim((string) config('mail.mailers.smtp.password', ''));
+        $smtpHost = strtolower(trim((string) config('mail.mailers.smtp.host', '')));
+        $fallbackBrevoKey = $brevoApiKey !== ''
+            ? $brevoApiKey
+            : (str_contains($smtpHost, 'brevo') && str_starts_with($smtpPassword, 'xkeysib-') ? $smtpPassword : '');
+
+        if (!$isCustomClinicSmtp && !$isMailFaked) {
+            if ($brevoApiKey !== '') {
+                $html = view($view, $viewData)->render();
+                return $this->sendViaBrevoApi($brevoApiKey, $toEmail, $subject, $html, $fromAddress, $fromName, $replyToAddress);
+            }
+
+            if (app()->environment('production') && in_array(config('mail.default'), ['log', 'array'], true)) {
+                Log::error('Transactional email aborted: MAIL_MAILER is set to log/array in production without BREVO_API_KEY.', [
+                    'to' => $toEmail,
+                    'subject' => $subject,
+                ]);
+                return false;
+            }
+        }
+
+        try {
+            $mailer->send($view, $viewData, function ($message) use ($toEmail, $subject, $fromName, $fromAddress, $replyToAddress) {
+                $message->to($toEmail)
+                    ->subject($subject)
+                    ->from($fromAddress, $fromName);
+                if ($replyToAddress && filter_var($replyToAddress, FILTER_VALIDATE_EMAIL)) {
+                    $message->replyTo($replyToAddress);
+                }
+            });
+
+            return true;
+        } catch (\Throwable $smtpException) {
+            if (!$isCustomClinicSmtp && !$isMailFaked && $fallbackBrevoKey !== '') {
+                Log::warning('SMTP dispatch failed; attempting Brevo HTTP API fallback.', [
+                    'to' => $toEmail,
+                    'smtp_error' => $smtpException->getMessage(),
+                ]);
+                $html = view($view, $viewData)->render();
+                return $this->sendViaBrevoApi($fallbackBrevoKey, $toEmail, $subject, $html, $fromAddress, $fromName, $replyToAddress);
+            }
+
+            throw $smtpException;
+        }
     }
 
     /**
@@ -123,7 +251,7 @@ class MailService
         $clinicName = $clinic ? $clinic->clinic_name : config('app.name', 'Pivodent');
         $clinicAddress = $clinic && !empty($clinic->address) ? $clinic->address : '';
         $clinicPhone = $clinic?->contact_number ?? '';
-        $replyToAddress = $clinic?->email ?? config('mail.from.address', 'noreply@pivodent.com');
+        $replyToAddress = $clinic?->email ?? $this->resolveDefaultFromAddress();
 
         $roleBadgeText = match (strtolower($roleTitle)) {
             'admin', 'admin (restricted)', 'restricted' => 'ADMINISTRATOR INVITATION',
@@ -158,7 +286,6 @@ class MailService
         $subject = "Invitation to join {$clinicName} as {$roleTitle}";
 
         try {
-            $defaultFrom = config('mail.from.address', 'noreply@pivodent.com');
             $fromName = $clinicName;
 
             if ($clinic) {
@@ -171,32 +298,33 @@ class MailService
                 }
             }
 
-            [$mailer, $fromAddress] = $this->resolveMailerForClinic($clinic, $defaultFrom);
+            $sent = $this->dispatchRenderedEmail(
+                'emails.staff-invitation',
+                [
+                    'subject' => $subject,
+                    'clinic_name' => $clinicName,
+                    'clinic_address' => $clinicAddress,
+                    'clinic_phone' => $clinicPhone,
+                    'reply_to_email' => $replyToAddress,
+                    'staff_name' => $staff->name,
+                    'staff_email' => $staff->email,
+                    'to_email' => $staff->email,
+                    'role_title' => $roleTitle,
+                    'role_badge_text' => $roleBadgeText,
+                    'workspace_features' => $workspaceFeatures,
+                    'invite_url' => $inviteUrl,
+                ],
+                $staff->email,
+                $subject,
+                $fromName,
+                $clinic,
+                $replyToAddress
+            );
 
-            $mailer->send('emails.staff-invitation', [
-                'subject' => $subject,
-                'clinic_name' => $clinicName,
-                'clinic_address' => $clinicAddress,
-                'clinic_phone' => $clinicPhone,
-                'reply_to_email' => $replyToAddress,
-                'staff_name' => $staff->name,
-                'staff_email' => $staff->email,
-                'to_email' => $staff->email,
-                'role_title' => $roleTitle,
-                'role_badge_text' => $roleBadgeText,
-                'workspace_features' => $workspaceFeatures,
-                'invite_url' => $inviteUrl,
-            ], function ($message) use ($staff, $subject, $fromName, $fromAddress, $replyToAddress) {
-                $message->to($staff->email)
-                    ->subject($subject)
-                    ->from($fromAddress, $fromName);
-                if ($replyToAddress) {
-                    $message->replyTo($replyToAddress);
-                }
-            });
-
-            Log::info("Staff invitation email sent successfully to {$staff->email}");
-            return true;
+            if ($sent) {
+                Log::info("Staff invitation email sent successfully to {$staff->email}");
+            }
+            return $sent;
         } catch (\Throwable $e) {
             Log::error('SMTP invitation email dispatch failed: ' . $e->getMessage());
             return false;
@@ -225,7 +353,6 @@ class MailService
         ]);
 
         try {
-            $defaultFrom = config('mail.from.address', 'noreply@pivodent.com');
             $clinicLogo = null;
             $clinicAddress = null;
             $clinicPhone = null;
@@ -250,8 +377,6 @@ class MailService
                 }
             }
 
-            [$mailer, $fromAddress] = $this->resolveMailerForClinic($clinic, $defaultFrom);
-
             $viewData = array_merge([
                 'subject' => $subject,
                 'body' => $body,
@@ -262,17 +387,20 @@ class MailService
                 'reply_to_email' => $replyToAddress,
             ], $meta);
 
-            $mailer->send('emails.notification', $viewData, function ($message) use ($toEmail, $subject, $clinicName, $fromAddress, $replyToAddress) {
-                $message->to($toEmail)
-                    ->subject($subject)
-                    ->from($fromAddress, $clinicName);
-                if ($replyToAddress) {
-                    $message->replyTo($replyToAddress);
-                }
-            });
+            $sent = $this->dispatchRenderedEmail(
+                'emails.notification',
+                $viewData,
+                $toEmail,
+                $subject,
+                $clinicName,
+                $clinic,
+                $replyToAddress
+            );
 
-            Log::info('Email sent successfully');
-            return true;
+            if ($sent) {
+                Log::info('Email sent successfully');
+            }
+            return $sent;
         } catch (\Throwable $e) {
             Log::error('SMTP email dispatch failed', [
                 'to' => $toEmail,
