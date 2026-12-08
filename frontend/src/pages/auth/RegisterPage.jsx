@@ -158,7 +158,10 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
             setStep(1);
           }
         }
-        const errorMsg = err.message || 'Registration failed. Please try again.';
+        const emailDeliveryFailed = err.data?.verification_email_sent === false;
+        const errorMsg = emailDeliveryFailed
+          ? err.data?.message || 'Your account was created, but the verification email could not be sent. Please contact support.'
+          : err.message || 'Registration failed. Please try again.';
         setError(errorMsg);
         showToast(errorMsg, 'error');
       } finally {
@@ -172,7 +175,7 @@ export default function RegisterPage({ onRegister, onBack, onSwitchToLogin }) {
     setResendLoading(true);
     try {
       await resendVerification(email);
-      showToast('A fresh verification link has been sent to your email.', 'success');
+      showToast('Request received. Check your inbox and spam folder; if no email arrives, contact support.', 'info');
       setResendCooldown(60);
     } catch (err) {
       showToast(err.message || 'Failed to resend verification link.', 'error');

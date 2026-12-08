@@ -141,7 +141,7 @@ export default function LoginPage({ onLogin, onBack, onSwitchToRegister }) {
     setResendLoading(true);
     try {
       await apiResendVerification(unverifiedEmail);
-      showToast('A fresh verification link has been sent to your email.', 'success');
+      showToast('Request received. Check your inbox and spam folder; if no email arrives, contact support.', 'info');
       setResendCooldown(60);
     } catch (err) {
       showToast(err.message || 'Failed to resend verification email.', 'error');

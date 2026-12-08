@@ -494,6 +494,7 @@ class AuthController extends Controller
             DB::commit();
 
             // Send registration email verification link
+            $verificationEmailSent = false;
             try {
                 $mailService = resolve(\App\Services\MailService::class);
                 $frontendUrl = config('app.frontend_url', 'http://localhost:5173');
@@ -501,7 +502,7 @@ class AuthController extends Controller
                 $subject = "Verify your email - Pivodent Dental System";
                 $escapedOwnerName = e($request->owner_name);
                 $escapedClinicName = e($request->clinic_name);
-                $mailService->sendEmail($staff->email, $subject, '', $clinic->clinic_name, $clinic, [
+                $verificationEmailSent = $mailService->sendEmail($staff->email, $subject, '', $clinic->clinic_name, $clinic, [
                     'badge_text' => 'ACCOUNT ACTIVATION',
                     'headline' => 'Verify your<br />clinic account.',
                     'greeting' => "Hello {$escapedOwnerName},",
@@ -524,12 +525,22 @@ class AuthController extends Controller
                     'fallback_label' => 'click here to verify your clinic account.',
                     'footer_question' => 'Need help getting started?',
                 ]);
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::error('Failed to send registration verification email: ' . $e->getMessage());
+            }
+
+            if (!$verificationEmailSent) {
+                return response()->json([
+                    'requires_verification' => true,
+                    'verification_email_sent' => false,
+                    'email' => $staff->email,
+                    'message' => 'Your clinic account was created, but we could not send its verification email. Try signing in and requesting a new link, or contact support.',
+                ], 503);
             }
 
             return response()->json([
                 'requires_verification' => true,
+                'verification_email_sent' => true,
                 'email' => $staff->email,
                 'message' => 'Registration initiated! Please check your email to verify your account.'
             ], 201);
@@ -663,6 +674,7 @@ class AuthController extends Controller
             $clinic = Clinic::find($staff->clinic_id);
             $clinicName = e($clinic ? $clinic->clinic_name : 'your clinic');
 
+            $verificationEmailSent = false;
             try {
                 $mailService = resolve(\App\Services\MailService::class);
                 $frontendUrl = config('app.frontend_url', 'http://localhost:5173');
@@ -672,7 +684,7 @@ class AuthController extends Controller
                     : 'Verify your email - Pivodent Dental System';
                 $escapedStaffName = e($staff->name);
                 $rawClinicName = $clinic ? $clinic->clinic_name : 'Pivodent';
-                $mailService->sendEmail($targetEmail, $subject, '', $rawClinicName, $clinic, [
+                $verificationEmailSent = $mailService->sendEmail($targetEmail, $subject, '', $rawClinicName, $clinic, [
                     'badge_text' => 'EMAIL VERIFICATION',
                     'headline' => $isPendingEmailChange
                         ? 'Confirm your<br />new email.'
@@ -691,13 +703,20 @@ class AuthController extends Controller
                     'fallback_label' => 'click here to verify your email address.',
                     'footer_question' => 'Questions about this verification?',
                 ]);
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::error('Failed to resend verification email: ' . $e->getMessage());
+            }
+
+            if (!$verificationEmailSent) {
+                Log::warning('Verification resend request could not dispatch an email.', [
+                    'staff_id' => $staff->id,
+                    'pending_email_change' => $isPendingEmailChange,
+                ]);
             }
         }
 
         return response()->json([
-            'message' => 'If an unverified account exists with that email address, a fresh verification email has been sent.'
+            'message' => 'If an unverified account exists with that email address, we will send a fresh verification email. Check your inbox and spam folder.'
         ]);
     }
 

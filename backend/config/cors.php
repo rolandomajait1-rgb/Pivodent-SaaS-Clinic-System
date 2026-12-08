@@ -9,6 +9,10 @@ $localOrigins = $isLocal ? [
     'http://127.0.0.1:3000',
 ] : [];
 
+$productionOrigins = env('APP_ENV', 'production') === 'production'
+    ? ['https://pivodent-saas-dental-clinic-system.vercel.app']
+    : [];
+
 return [
 
     /*
@@ -30,8 +34,9 @@ return [
 
     'allowed_origins' => array_values(array_unique(array_filter(array_merge(
         $localOrigins,
+        $productionOrigins,
         [
-            rtrim((string) env('FRONTEND_URL', ''), '/'),
+            rtrim((string) config('app.frontend_url', ''), '/'),
         ],
         array_map(
             fn (string $origin) => rtrim(trim($origin), '/'),
